@@ -115,7 +115,7 @@ One-time setup by the repository owner:
 
 ### Deploy
 
-Merging to `main` runs the checks again, then [deploys the site](.github/workflows/deploy.yml). Rules and functions are deployed by hand. If `firestore.rules` changed, the site deploy stops until you deploy the rules and run the workflow yourself from the Actions tab.
+Merging to `main` runs the checks again, then [deploys the site](.github/workflows/deploy.yml). Rules and functions are deployed by hand. If `firestore.rules` changed, the site deploy stops until you deploy the rules and run the workflow yourself from the Actions tab. The very first deploy works the same way.
 
 To deploy by hand:
 
