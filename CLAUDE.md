@@ -22,5 +22,5 @@ Personal nutrition and workout tracker. React 19 + TypeScript + Vite PWA, Fireba
 ## Workflow
 - Branch from up-to-date `main`, one brief per branch, and open a pull request.
 - Before finishing: tests, build and lint pass, and new screens are checked at phone size.
-- Ask before merging, deploying, or changing stored user data. If `firestore.rules` changed, deploy rules before the site.
+- Ask before merging, deploying, or changing stored user data. Merging to `main` deploys the site automatically; rules and functions are deployed by hand. If `firestore.rules` changed, the site deploy waits: deploy the rules, then run the `Deploy site` workflow.
 - Planned work is in `docs/briefs/`. Update its status table in the same pull request.
