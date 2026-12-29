@@ -13,6 +13,7 @@ A personal calorie & macro tracker built as a Progressive Web App. Targets Andro
 - **Smart Swap** — flagged items (high cal / high fat / high carb-share) get a `✨ Swap` button. Tap it for 3–5 LLM-generated alternatives with macro deltas and a reason.
 - **Good Foods** — a curated library of items you've marked good. Filter by hunger band (Snack / Light / Main) based on remaining kcal today. Hit "Suggest 5 for me" for AI proposals.
 - **Insights** — day-level pass/fail metrics ("X/7 days within kcal limit", "X/7 hit macro target") instead of weekly averages. Includes by-label averages, streak, alcohol units (NHS 14-units guidance), and AI-generated "What's working" + "Biggest swap opportunity" cards.
+- **Workouts** — a 3-day plan under an hour, targets that go up as you hit them, a rest timer, swaps for busy equipment, and cardio counted towards a weekly goal.
 - **Alcohol tracking** — UK units, conditional surfacing only when you've actually logged any.
 - **Offline-capable** — Firestore persistent cache + service worker shell. The app loads even on a flaky connection; LLM calls require network.
 

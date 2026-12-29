@@ -2,7 +2,7 @@ export type IconName =
   | 'home' | 'chart' | 'tag' | 'gear' | 'plus' | 'minus' | 'back' | 'forward'
   | 'barcode' | 'search' | 'more' | 'check' | 'flame' | 'leaf' | 'fish' | 'drop'
   | 'calendar' | 'edit' | 'trend-up' | 'briefcase' | 'home-s' | 'users' | 'plane'
-  | 'sun' | 'moon' | 'coffee' | 'pizza' | 'cup' | 'cookie' | 'sparkle' | 'target' | 'streak' | 'trash'
+  | 'sun' | 'moon' | 'coffee' | 'pizza' | 'cup' | 'cookie' | 'sparkle' | 'target' | 'streak' | 'trash' | 'dumbbell'
 
 type Props = {
   name: IconName
@@ -56,6 +56,7 @@ export function Icon({ name, size = 20, stroke = 1.8, color = 'currentColor' }: 
     case 'target': return (<svg {...props}><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill={color}/></svg>)
     case 'streak': return (<svg {...props}><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4-.5 2 .5 3 2 3 0-3-1-5 1-9z"/></svg>)
     case 'trash': return (<svg {...props}><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M10 11v7M14 11v7"/></svg>)
+    case 'dumbbell': return (<svg {...props}><path d="M7 6v12M17 6v12M4 9v6M20 9v6M7 12h10"/></svg>)
     default: return null
   }
 }

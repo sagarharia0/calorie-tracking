@@ -11,6 +11,9 @@ import Insights from './screens/Insights'
 import Scanner from './screens/Scanner'
 import Swaps from './screens/Swaps'
 import GoodFoods from './screens/GoodFoods'
+import Train from './screens/Train'
+import TrainSession from './screens/TrainSession'
+import TrainCardio from './screens/TrainCardio'
 import { Screen } from './components/ui/Screen'
 import { signOutUser } from './lib/auth'
 import { useAuth } from './contexts/AuthContext'
@@ -58,6 +61,9 @@ export function AppRoutes() {
       <Route path="/scanner" element={<Scanner />} />
       <Route path="/swaps/:date/:mealId/:itemIdx" element={<Swaps />} />
       <Route path="/good-foods" element={<GoodFoods />} />
+      <Route path="/train" element={<Train />} />
+      <Route path="/train/session" element={<TrainSession />} />
+      <Route path="/train/cardio" element={<TrainCardio />} />
       <Route path="/sign-out" element={<SignOut />} />
       <Route path="*" element={<NotFound />} />
     </Routes>

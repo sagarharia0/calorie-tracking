@@ -1,0 +1,119 @@
+import type { PlanDayId } from '../../types/firestore'
+
+// Exercises in the same swap group train the same thing, so either will do
+// when a machine is busy.
+type SwapGroup =
+  | 'pulldown' | 'row' | 'press' | 'side-delt' | 'rear-delt' | 'biceps' | 'triceps'
+  | 'squat' | 'hinge' | 'leg-curl' | 'calves'
+
+export type Exercise = {
+  id: string
+  name: string
+  what: string // plain-English description: equipment and movement
+  group: SwapGroup
+  reps: [min: number, max: number]
+  stepKg: number // smallest sensible weight increase
+  restSec: number
+  bodyweight?: boolean // kg means added weight, so blank is fine
+}
+
+const HEAVY = 150
+const NORMAL = 120
+const LIGHT = 60
+
+export const EXERCISES: Exercise[] = [
+  { id: 'lat-pulldown', name: 'Lat pulldown', what: 'Cable machine: pull the wide bar down to your upper chest.', group: 'pulldown', reps: [8, 12], stepKg: 5, restSec: NORMAL },
+  { id: 'pull-up', name: 'Pull-up', what: 'Hang from a bar and pull your chest up. Weight is anything you add.', group: 'pulldown', reps: [5, 10], stepKg: 2.5, restSec: NORMAL, bodyweight: true },
+  { id: 'chest-supported-row', name: 'Chest-supported row', what: 'Lie face down on an incline bench and row two dumbbells. Weight is per dumbbell.', group: 'row', reps: [8, 12], stepKg: 2, restSec: NORMAL },
+  { id: 'seated-row', name: 'Seated cable row', what: 'Sit at the low cable and pull the handle to your stomach.', group: 'row', reps: [8, 12], stepKg: 5, restSec: NORMAL },
+  { id: 'incline-db-press', name: 'Incline dumbbell press', what: 'Press two dumbbells from a bench set at about 30°. Weight is per dumbbell.', group: 'press', reps: [8, 12], stepKg: 2, restSec: NORMAL },
+  { id: 'bench-press', name: 'Bench press', what: 'Barbell press lying flat. Include the 20 kg bar in the weight.', group: 'press', reps: [6, 10], stepKg: 2.5, restSec: NORMAL },
+  { id: 'chest-press-machine', name: 'Chest press machine', what: 'Seated machine: push the handles away from your chest.', group: 'press', reps: [8, 12], stepKg: 5, restSec: NORMAL },
+  { id: 'lateral-raise', name: 'Lateral raise', what: 'Raise light dumbbells out to your sides, up to shoulder height. Weight is per dumbbell.', group: 'side-delt', reps: [12, 15], stepKg: 1, restSec: LIGHT },
+  { id: 'cable-lateral-raise', name: 'Cable lateral raise', what: 'The same side raise, one arm at a time from a low cable.', group: 'side-delt', reps: [12, 15], stepKg: 1.25, restSec: LIGHT },
+  { id: 'reverse-fly-machine', name: 'Reverse fly machine', what: 'Rear shoulders. Sit facing the pad of the pec fly machine and open your arms backwards.', group: 'rear-delt', reps: [12, 15], stepKg: 5, restSec: LIGHT },
+  { id: 'face-pull', name: 'Face pull', what: 'Rear shoulders. Pull a rope from a high cable towards your eyes.', group: 'rear-delt', reps: [12, 15], stepKg: 2.5, restSec: LIGHT },
+  { id: 'biceps-curl', name: 'Dumbbell curl', what: 'Curl two dumbbells, palms facing up. Weight is per dumbbell.', group: 'biceps', reps: [10, 15], stepKg: 1, restSec: LIGHT },
+  { id: 'hammer-curl', name: 'Hammer curl', what: 'Curl two dumbbells, palms facing each other. Weight is per dumbbell.', group: 'biceps', reps: [10, 15], stepKg: 1, restSec: LIGHT },
+  { id: 'cable-curl', name: 'Cable curl', what: 'Curl a bar from the low cable.', group: 'biceps', reps: [10, 15], stepKg: 2.5, restSec: LIGHT },
+  { id: 'triceps-pushdown', name: 'Triceps pushdown', what: 'Push a rope or bar down from a high cable, elbows still.', group: 'triceps', reps: [10, 15], stepKg: 2.5, restSec: LIGHT },
+  { id: 'overhead-triceps', name: 'Overhead cable extension', what: 'Face away from the cable and straighten your arms overhead.', group: 'triceps', reps: [10, 15], stepKg: 2.5, restSec: LIGHT },
+  { id: 'squat', name: 'Barbell squat', what: 'Bar across your upper back, sit down and stand up. Include the 20 kg bar.', group: 'squat', reps: [6, 10], stepKg: 2.5, restSec: HEAVY },
+  { id: 'leg-press', name: 'Leg press', what: 'Sit in the machine and push the platform away. Weight is the plates you add.', group: 'squat', reps: [10, 15], stepKg: 10, restSec: NORMAL },
+  { id: 'goblet-squat', name: 'Goblet squat', what: 'Hold one dumbbell at your chest and squat.', group: 'squat', reps: [10, 15], stepKg: 2, restSec: NORMAL },
+  { id: 'supported-split-squat', name: 'Supported split squat', what: 'One foot forward, both feet on the floor, one hand on a rack for balance. Start with no weight. Reps are per leg.', group: 'squat', reps: [8, 12], stepKg: 2, restSec: NORMAL, bodyweight: true },
+  { id: 'romanian-deadlift', name: 'Romanian deadlift', what: 'Hold a bar, push your hips back until your hamstrings stretch, then stand. Include the 20 kg bar.', group: 'hinge', reps: [8, 12], stepKg: 2.5, restSec: NORMAL },
+  { id: 'db-romanian-deadlift', name: 'Dumbbell Romanian deadlift', what: 'The same hip hinge holding two dumbbells. Weight is per dumbbell.', group: 'hinge', reps: [8, 12], stepKg: 2, restSec: NORMAL },
+  { id: 'leg-curl', name: 'Seated leg curl', what: 'Machine for the backs of your thighs: pull the pad down and under.', group: 'leg-curl', reps: [10, 15], stepKg: 5, restSec: LIGHT },
+  { id: 'lying-leg-curl', name: 'Lying leg curl', what: 'Lie face down and curl the pad towards you.', group: 'leg-curl', reps: [10, 15], stepKg: 5, restSec: LIGHT },
+  { id: 'calf-raise', name: 'Standing calf raise', what: 'Rise onto your toes, in a machine or on a step.', group: 'calves', reps: [10, 15], stepKg: 5, restSec: LIGHT, bodyweight: true },
+  { id: 'leg-press-calf-raise', name: 'Leg press calf raise', what: 'On the leg press, push with just the balls of your feet.', group: 'calves', reps: [10, 15], stepKg: 10, restSec: LIGHT },
+]
+
+const byId = new Map(EXERCISES.map((e) => [e.id, e]))
+export const getExercise = (id: string): Exercise | undefined => byId.get(id)
+
+export const alternativesFor = (id: string): Exercise[] => {
+  const group = byId.get(id)?.group
+  return EXERCISES.filter((e) => e.group === group && e.id !== id)
+}
+
+export type PlanDay = {
+  id: PlanDayId
+  name: string
+  exercises: { id: string; sets: number }[]
+}
+
+// Every session opens with back or legs and closes with arms or shoulders,
+// and each muscle group is trained about twice a week.
+export const PLAN: PlanDay[] = [
+  {
+    id: 'A',
+    name: 'Back width + chest',
+    exercises: [
+      { id: 'lat-pulldown', sets: 3 },
+      { id: 'incline-db-press', sets: 3 },
+      { id: 'chest-supported-row', sets: 3 },
+      { id: 'lateral-raise', sets: 3 },
+      { id: 'biceps-curl', sets: 2 },
+      { id: 'triceps-pushdown', sets: 2 },
+    ],
+  },
+  {
+    id: 'B',
+    name: 'Legs + arms',
+    exercises: [
+      { id: 'squat', sets: 3 },
+      { id: 'romanian-deadlift', sets: 3 },
+      { id: 'leg-curl', sets: 2 },
+      { id: 'hammer-curl', sets: 3 },
+      { id: 'overhead-triceps', sets: 3 },
+      { id: 'calf-raise', sets: 2 },
+    ],
+  },
+  {
+    id: 'C',
+    name: 'Back + chest + legs',
+    exercises: [
+      { id: 'seated-row', sets: 3 },
+      { id: 'bench-press', sets: 3 },
+      { id: 'leg-press', sets: 3 },
+      { id: 'lat-pulldown', sets: 2 },
+      { id: 'reverse-fly-machine', sets: 2 },
+      { id: 'lateral-raise', sets: 2 },
+      { id: 'biceps-curl', sets: 2 },
+    ],
+  },
+]
+
+const WARM_UP_MIN = 5
+const SET_SEC = 40
+const CHANGEOVER_SEC = 60
+
+export function estimateMinutes(day: PlanDay): number {
+  const sec = day.exercises.reduce(
+    (sum, e) => sum + e.sets * (SET_SEC + (byId.get(e.id)?.restSec ?? NORMAL)) + CHANGEOVER_SEC,
+    0,
+  )
+  return WARM_UP_MIN + Math.round(sec / 60)
+}

@@ -1,0 +1,102 @@
+import type { PlanDayId, StrengthWorkout, Workout, WorkoutExercise } from '../../types/firestore'
+import { Timestamp } from 'firebase/firestore'
+import { dateKey } from '../dateKey'
+import { EXERCISES, getExercise, type PlanDay } from './plan'
+import { lastSetsFor, nextTarget } from './progress'
+
+// The workout in progress. Kept in localStorage so it survives the phone
+// closing the app mid-session; only the finished workout goes to Firestore.
+export type SessionSet = { kg: string; reps: string; done: boolean }
+export type SessionExercise = {
+  exerciseId: string
+  name: string
+  note?: string
+  sets: SessionSet[]
+}
+export type Session = {
+  id: string // the workout's id, fixed at start so retrying a save can't duplicate it
+  name: string
+  planDay?: PlanDayId
+  startedAt: number
+  restEndsAt?: number
+  exercises: SessionExercise[]
+}
+
+const key = (uid: string) => `macro:session:${uid}`
+
+export function loadSession(uid: string): Session | null {
+  try {
+    return JSON.parse(localStorage.getItem(key(uid)) ?? 'null') as Session | null
+  } catch {
+    return null
+  }
+}
+export const saveSession = (uid: string, s: Session) =>
+  localStorage.setItem(key(uid), JSON.stringify(s))
+export const clearSession = (uid: string) => localStorage.removeItem(key(uid))
+
+export function buildExercise(id: string, setCount: number, history: Workout[]): SessionExercise {
+  const ex = getExercise(id)
+  if (!ex) throw new Error(`Unknown exercise: ${id}`)
+  const t = nextTarget(ex, setCount, lastSetsFor(history, id))
+  return {
+    exerciseId: id,
+    name: ex.name,
+    note: t.note,
+    sets: t.reps.map((r) => ({ kg: t.kg === null ? '' : String(t.kg), reps: String(r), done: false })),
+  }
+}
+
+// Anything typed by name: a catalogue exercise if it matches, else a custom one
+// prefilled from the last time it was logged.
+export function exerciseByName(rawName: string, history: Workout[]): SessionExercise {
+  const name = rawName.trim()
+  const known = EXERCISES.find((e) => e.name.toLowerCase() === name.toLowerCase())
+  if (known) return buildExercise(known.id, 3, history)
+  const exerciseId = `custom:${name.toLowerCase()}`
+  const last = lastSetsFor(history, exerciseId)
+  return {
+    exerciseId,
+    name,
+    sets: last
+      ? last.map((s) => ({ kg: String(s.kg), reps: String(s.reps), done: false }))
+      : Array.from({ length: 3 }, () => ({ kg: '', reps: '', done: false })),
+  }
+}
+
+export function newSession(id: string, day: PlanDay | null, history: Workout[]): Session {
+  return {
+    id,
+    name: day ? day.name : 'Own workout',
+    ...(day ? { planDay: day.id } : {}),
+    startedAt: Date.now(),
+    exercises: day ? day.exercises.map((e) => buildExercise(e.id, e.sets, history)) : [],
+  }
+}
+
+export function canTick(exerciseId: string, set: SessionSet): boolean {
+  const kg = Number(set.kg)
+  const reps = Number(set.reps)
+  const ex = getExercise(exerciseId)
+  const blankOk = !ex || !!ex.bodyweight
+  return Number.isInteger(reps) && reps > 0 && kg >= 0 && (set.kg.trim() !== '' || blankOk)
+}
+
+export function toWorkout(s: Session, finishedAt: Date): Omit<StrengthWorkout, 'id'> {
+  const exercises: WorkoutExercise[] = s.exercises
+    .map((e) => ({
+      exerciseId: e.exerciseId,
+      name: e.name,
+      sets: e.sets.filter((x) => x.done).map((x) => ({ kg: Number(x.kg), reps: Number(x.reps) })),
+    }))
+    .filter((e) => e.sets.length > 0)
+  return {
+    kind: 'strength',
+    name: s.name,
+    ...(s.planDay ? { planDay: s.planDay } : {}),
+    date: dateKey(new Date(s.startedAt)),
+    startedAt: Timestamp.fromMillis(s.startedAt),
+    finishedAt: Timestamp.fromDate(finishedAt),
+    exercises,
+  }
+}

@@ -15,6 +15,7 @@ vi.mock('../firebase', async () => {
 import { db } from '../firebase'
 import { getDay } from './days'
 import { addFood, bumpFoodUse, getFood } from './foods'
+import { deleteWorkout, saveWorkout, subscribeToWorkouts } from './workouts'
 import { addMeal, deleteMeal, listMeals, updateMeal } from './meals'
 
 const uid = 'test-user'
@@ -69,4 +70,23 @@ it('reusing a food bumps it and applies corrections', async () => {
   })
   await bumpFoodUse(uid, id, { per100g: { ...per100g, kcal: 150 } })
   expect(await getFood(uid, id)).toMatchObject({ name: 'Bar', useCount: 2, per100g: { kcal: 150 } })
+})
+
+it('saves, lists newest first and deletes workouts, for the owner only', async () => {
+  setOnline(true)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const swim = (ms: number) => ({
+    kind: 'cardio' as const, name: 'Swim', date: '2026-01-01', minutes: 30,
+    startedAt: Timestamp.fromMillis(ms),
+  })
+  const ids = () =>
+    new Promise<string[]>((resolve, reject) => {
+      const stop = subscribeToWorkouts(uid, (w) => { resolve(w.map((x) => x.id)); queueMicrotask(() => stop()) }, reject)
+    })
+  await saveWorkout(uid, 'old', swim(1))
+  await saveWorkout(uid, 'new', swim(2))
+  expect(await ids()).toEqual(['new', 'old'])
+  await deleteWorkout(uid, 'new')
+  expect(await ids()).toEqual(['old'])
+  await expect(saveWorkout('someone-else', 'x', swim(1))).rejects.toThrow()
 })

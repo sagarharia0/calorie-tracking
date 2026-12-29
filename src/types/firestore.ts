@@ -136,3 +136,37 @@ export type Food = {
   lastUsedAt: Timestamp
   goodFood?: GoodFoodMeta
 }
+
+// ─── Workout ────────────────────────────────────────────────────
+
+export type PlanDayId = 'A' | 'B' | 'C'
+
+export type WorkoutSet = { kg: number; reps: number }
+
+export type WorkoutExercise = {
+  exerciseId: string // catalogue id, or `custom:<name>` for anything else
+  name: string
+  sets: WorkoutSet[] // completed sets only
+}
+
+type WorkoutBase = {
+  id: string
+  date: DateKey
+  name: string
+  startedAt: Timestamp
+}
+
+export type StrengthWorkout = WorkoutBase & {
+  kind: 'strength'
+  planDay?: PlanDayId
+  finishedAt: Timestamp
+  exercises: WorkoutExercise[]
+}
+
+export type CardioWorkout = WorkoutBase & {
+  kind: 'cardio'
+  minutes: number
+  distanceKm?: number
+}
+
+export type Workout = StrengthWorkout | CardioWorkout

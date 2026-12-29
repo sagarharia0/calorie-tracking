@@ -176,7 +176,7 @@ html {
 /* Tab bar */
 .tabbar {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   align-items: center;
   padding: 6px 8px max(4px, env(safe-area-inset-bottom));
   background: color-mix(in oklch, var(--bg), white 60%);

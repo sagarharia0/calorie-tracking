@@ -37,6 +37,10 @@ service cloud.firestore {
         }
       }
 
+      match /workouts/{workoutId} {
+        allow read, write: if isOwner(uid);
+      }
+
       match /foods/{foodId} {
         allow read, write: if isOwner(uid);
       }

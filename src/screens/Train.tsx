@@ -1,0 +1,219 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Icon } from '../components/ui/Icon'
+import { Screen } from '../components/ui/Screen'
+import { TabBar } from '../components/ui/TabBar'
+import { useAuth } from '../contexts/AuthContext'
+import { useWorkouts } from '../hooks/useWorkouts'
+import { formatShortDate, todayKey } from '../lib/dateKey'
+import { deleteWorkout, newWorkoutId } from '../lib/repo/workouts'
+import { PLAN, estimateMinutes, getExercise, type PlanDay } from '../lib/training/plan'
+import { WEEKLY_GOAL, nextPlanDay, weekProgress } from '../lib/training/progress'
+import { loadSession, newSession, saveSession } from '../lib/training/session'
+import type { PlanDayId, Workout } from '../types/firestore'
+
+export default function Train() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const { workouts, error } = useWorkouts()
+  const [picked, setPicked] = useState<PlanDayId | null>(null)
+  if (!user) return null
+
+  const history = workouts ?? []
+  const ready = workouts !== null || error
+  const inProgress = loadSession(user.uid)
+  const upNext = nextPlanDay(history)
+  const day = PLAN.find((d) => d.id === (picked ?? upNext))!
+
+  const start = (planDay: PlanDay | null) => {
+    saveSession(user.uid, newSession(newWorkoutId(user.uid), planDay, history))
+    navigate('/train/session')
+  }
+
+  return (
+    <Screen label="Train">
+      <div className="appbar">
+        <div style={{ fontWeight: 800, fontSize: 18, letterSpacing: '-0.02em' }}>Train</div>
+      </div>
+
+      <div className="scroll" style={{ flex: 1, padding: '8px 18px 24px' }}>
+        {error && !workouts && (
+          <div className="card chip-fat" role="alert" style={{ marginBottom: 14, padding: 12, fontWeight: 600 }}>
+            Couldn't load your workout history, so weights won't be filled in.
+          </div>
+        )}
+
+        <WeekCard workouts={history} />
+
+        {inProgress ? (
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div className="section-title" style={{ marginBottom: 6 }}>In progress</div>
+            <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 14 }}>{inProgress.name}</div>
+            <button className="btn accent" onClick={() => navigate('/train/session')}>
+              Continue workout
+            </button>
+          </div>
+        ) : (
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div className="row spread aic" style={{ marginBottom: 12 }}>
+              <div className="section-title">{day.id === upNext ? 'Up next' : 'Instead'}</div>
+              <div className="row gap-6">
+                {PLAN.map((d) => (
+                  <button
+                    key={d.id}
+                    className="pill"
+                    aria-label={`Day ${d.id}`}
+                    aria-pressed={d.id === day.id}
+                    onClick={() => setPicked(d.id)}
+                    style={{
+                      border: 0,
+                      height: 36,
+                      width: 36,
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      ...(d.id === day.id ? { background: 'var(--ink)', color: '#fff' } : {}),
+                    }}
+                  >
+                    {d.id}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div style={{ fontSize: 20, fontWeight: 800 }}>{day.name}</div>
+            <div className="muted" style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 12 }}>
+              About {estimateMinutes(day)} min
+            </div>
+            <div className="col gap-6" style={{ marginBottom: 16 }}>
+              {day.exercises.map((e) => (
+                <div key={e.id} className="row spread" style={{ fontSize: 13.5, fontWeight: 600 }}>
+                  <span>{getExercise(e.id)?.name}</span>
+                  <span className="muted tnum">
+                    {e.sets} × {getExercise(e.id)?.reps.join('–')}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <button className="btn accent" disabled={!ready} onClick={() => start(day)}>
+              {ready ? 'Start workout' : 'Loading…'}
+            </button>
+          </div>
+        )}
+
+        <div className="row gap-10" style={{ marginBottom: 20 }}>
+          <button className="btn ghost" onClick={() => navigate('/train/cardio')}>Log cardio</button>
+          {!inProgress && (
+            <button className="btn ghost" disabled={!ready} onClick={() => start(null)}>
+              Own workout
+            </button>
+          )}
+        </div>
+
+        <div className="section-title" style={{ margin: '0 4px 8px' }}>History</div>
+        <div className="col gap-8">
+          {history.map((w) => (
+            <HistoryRow key={w.id} w={w} uid={user.uid} />
+          ))}
+          {workouts?.length === 0 && (
+            <div className="card muted" style={{ fontSize: 13, fontWeight: 600 }}>
+              Finished workouts and cardio will show here.
+            </div>
+          )}
+        </div>
+      </div>
+      <TabBar />
+    </Screen>
+  )
+}
+
+function WeekCard({ workouts }: { workouts: Workout[] }) {
+  const { gym, cardio, total } = weekProgress(workouts, todayKey())
+  const goal = WEEKLY_GOAL.gym + WEEKLY_GOAL.cardio
+  return (
+    <div className="card" style={{ marginBottom: 14 }}>
+      <div className="row spread aib" style={{ marginBottom: 10 }}>
+        <div className="section-title">This week</div>
+        <div className="tnum" style={{ fontWeight: 800, fontSize: 18 }}>
+          {total} <span className="muted" style={{ fontSize: 13, fontWeight: 600 }}>of {goal}</span>
+        </div>
+      </div>
+      <div className="row gap-6" style={{ marginBottom: 10 }}>
+        {Array.from({ length: goal }, (_, i) => (
+          <div
+            key={i}
+            style={{
+              flex: 1,
+              height: 8,
+              borderRadius: 999,
+              background: i < total ? 'var(--protein)' : 'var(--surface-3)',
+            }}
+          />
+        ))}
+      </div>
+      <div className="muted" style={{ fontSize: 12.5, fontWeight: 600 }}>
+        Gym {gym} of {WEEKLY_GOAL.gym} · Cardio {cardio} of {WEEKLY_GOAL.cardio}
+      </div>
+    </div>
+  )
+}
+
+function HistoryRow({ w, uid }: { w: Workout; uid: string }) {
+  const [open, setOpen] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const minutes =
+    w.kind === 'cardio'
+      ? w.minutes
+      : Math.max(1, Math.round((w.finishedAt.toMillis() - w.startedAt.toMillis()) / 60000))
+
+  const onDelete = async () => {
+    if (!window.confirm(`Delete ${w.name} from ${formatShortDate(w.date)}?`)) return
+    setFailed(false)
+    try {
+      await deleteWorkout(uid, w.id)
+    } catch {
+      setFailed(true)
+    }
+  }
+
+  return (
+    <div className="card" style={{ padding: 0 }}>
+      <button
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="row spread"
+        style={{
+          width: '100%', padding: 14, border: 0, background: 'transparent', font: 'inherit',
+          color: 'inherit', textAlign: 'left', cursor: 'pointer',
+        }}
+      >
+        <span className="col">
+          <span style={{ fontWeight: 700, fontSize: 14 }}>{w.name}</span>
+          <span className="muted" style={{ fontSize: 12, fontWeight: 600 }}>{formatShortDate(w.date)}</span>
+        </span>
+        <span className="muted tnum" style={{ fontSize: 12.5, fontWeight: 600 }}>
+          {minutes} min{w.kind === 'cardio' && w.distanceKm ? ` · ${w.distanceKm} km` : ''}
+        </span>
+      </button>
+      {open && (
+        <div className="col gap-8" style={{ padding: '0 14px 14px' }}>
+          {w.kind === 'strength' &&
+            w.exercises.map((e, i) => (
+              <div key={i} style={{ fontSize: 13 }}>
+                <div style={{ fontWeight: 700 }}>{e.name}</div>
+                <div className="muted tnum" style={{ fontWeight: 600 }}>
+                  {e.sets.map((s) => (s.kg > 0 ? `${s.kg} kg × ${s.reps}` : `${s.reps} reps`)).join(', ')}
+                </div>
+              </div>
+            ))}
+          {failed && <div role="alert" style={{ color: 'var(--danger)', fontWeight: 600 }}>Couldn't delete it. Try again.</div>}
+          <button
+            onClick={onDelete}
+            className="pill"
+            style={{ border: 0, height: 36, color: 'var(--danger)', alignSelf: 'flex-start', cursor: 'pointer' }}
+          >
+            <Icon name="trash" size={14} /> Delete
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

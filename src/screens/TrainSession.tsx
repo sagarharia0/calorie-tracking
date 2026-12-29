@@ -1,0 +1,363 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Navigate, useNavigate } from 'react-router-dom'
+import { Icon } from '../components/ui/Icon'
+import { Screen } from '../components/ui/Screen'
+import { useAuth } from '../contexts/AuthContext'
+import { useWakeLock } from '../hooks/useWakeLock'
+import { useWorkouts } from '../hooks/useWorkouts'
+import { saveWorkout } from '../lib/repo/workouts'
+import { EXERCISES, alternativesFor, getExercise } from '../lib/training/plan'
+import {
+  buildExercise, canTick, clearSession, exerciseByName, loadSession, saveSession, toWorkout,
+  type Session, type SessionExercise, type SessionSet,
+} from '../lib/training/session'
+import type { Workout } from '../types/firestore'
+
+const DEFAULT_REST = 90
+
+export default function TrainSession() {
+  const { user } = useAuth()
+  const [initial] = useState(() => (user ? loadSession(user.uid) : null))
+  if (!user || !initial) return <Navigate to="/train" replace />
+  return <ActiveSession uid={user.uid} initial={initial} />
+}
+
+function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
+  const navigate = useNavigate()
+  const { workouts } = useWorkouts()
+  const history = workouts ?? []
+  const [session, setSession] = useState(initial)
+  const [finished, setFinished] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useWakeLock()
+
+  useEffect(() => {
+    if (!finished) saveSession(uid, session)
+  }, [uid, session, finished])
+
+  const setExercise = (i: number, next: SessionExercise) =>
+    setSession((s) => ({ ...s, exercises: s.exercises.map((e, j) => (j === i ? next : e)) }))
+
+  const onTick = (i: number, setIdx: number) => {
+    const ex = session.exercises[i]
+    const done = !ex.sets[setIdx].done
+    const sets = ex.sets.map((x, j) => (j === setIdx ? { ...x, done } : x))
+    const rest = getExercise(ex.exerciseId)?.restSec ?? DEFAULT_REST
+    setSession((s) => ({
+      ...s,
+      restEndsAt: done ? Date.now() + rest * 1000 : undefined,
+      exercises: s.exercises.map((e, j) => (j === i ? { ...e, sets } : e)),
+    }))
+  }
+
+  const stopRest = useCallback(() => setSession((s) => ({ ...s, restEndsAt: undefined })), [])
+
+  const all = session.exercises.flatMap((e) => e.sets)
+  const doneCount = all.filter((s) => s.done).length
+
+  const leave = () => {
+    setFinished(true)
+    clearSession(uid)
+    navigate('/train', { replace: true })
+  }
+
+  const onFinish = async () => {
+    const left = all.length - doneCount
+    if (left > 0 && !window.confirm(`${left} unticked ${left === 1 ? "set won't" : "sets won't"} be saved. Finish?`)) return
+    setSaving(true)
+    setErr(null)
+    try {
+      await saveWorkout(uid, session.id, toWorkout(session, new Date()))
+      leave()
+    } catch {
+      setErr("Couldn't save your workout. It's still here, so try again.")
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Screen label="Workout">
+      <div className="appbar">
+        <button
+          className="pill"
+          aria-label="Back to Train"
+          onClick={() => navigate('/train')}
+          style={{ border: 0, height: 40, background: 'transparent', cursor: 'pointer' }}
+        >
+          <Icon name="back" size={18} />
+        </button>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: 16, fontWeight: 700 }}>{session.name}</div>
+          <div className="muted tnum" style={{ fontSize: 11.5, fontWeight: 600 }}>
+            {doneCount} of {all.length} sets
+          </div>
+        </div>
+        <button
+          className="pill"
+          disabled={doneCount === 0 || saving}
+          onClick={onFinish}
+          style={{
+            border: 0, height: 40, background: 'transparent', fontWeight: 700, cursor: 'pointer',
+            color: doneCount > 0 && !saving ? 'var(--accent)' : 'var(--ink-4)',
+          }}
+        >
+          {saving ? 'Saving…' : 'Finish'}
+        </button>
+      </div>
+
+      <div className="scroll" style={{ flex: 1, padding: '8px 18px 24px' }}>
+        {err && (
+          <div className="card chip-fat" role="alert" style={{ marginBottom: 14, padding: 12, fontWeight: 600 }}>{err}</div>
+        )}
+        <div className="col gap-14">
+          {session.exercises.map((ex, i) => (
+            <ExerciseCard
+              key={`${i}-${ex.exerciseId}`}
+              ex={ex}
+              onChange={(next) => setExercise(i, next)}
+              onTick={(setIdx) => onTick(i, setIdx)}
+              onSwap={(id) => setExercise(i, buildExercise(id, ex.sets.length, history))}
+              onRemove={() =>
+                setSession((s) => ({ ...s, exercises: s.exercises.filter((_, j) => j !== i) }))
+              }
+            />
+          ))}
+          <AddExercise
+            history={history}
+            onAdd={(e) => setSession((s) => ({ ...s, exercises: [...s.exercises, e] }))}
+          />
+          <button
+            className="btn ghost"
+            style={{ color: 'var(--danger)' }}
+            onClick={() => {
+              if (window.confirm('Discard this workout? Nothing will be saved.')) leave()
+            }}
+          >
+            Discard workout
+          </button>
+        </div>
+      </div>
+
+      {session.restEndsAt !== undefined && (
+        <RestBar
+          endsAt={session.restEndsAt}
+          onAdd={() => setSession((s) => ({ ...s, restEndsAt: (s.restEndsAt ?? Date.now()) + 30_000 }))}
+          onStop={stopRest}
+        />
+      )}
+    </Screen>
+  )
+}
+
+function ExerciseCard({
+  ex, onChange, onTick, onSwap, onRemove,
+}: {
+  ex: SessionExercise
+  onChange: (next: SessionExercise) => void
+  onTick: (setIdx: number) => void
+  onSwap: (id: string) => void
+  onRemove: () => void
+}) {
+  const info = getExercise(ex.exerciseId)
+  const untouched = ex.sets.every((s) => !s.done)
+  const alternatives = alternativesFor(ex.exerciseId)
+
+  // A new weight carries down to the remaining sets that had the old one.
+  const editSet = (idx: number, patch: Partial<SessionSet>) => {
+    const oldKg = ex.sets[idx].kg
+    onChange({
+      ...ex,
+      sets: ex.sets.map((s, j) => {
+        if (j === idx) return { ...s, ...patch }
+        if (patch.kg !== undefined && j > idx && !s.done && s.kg === oldKg) return { ...s, kg: patch.kg }
+        return s
+      }),
+    })
+  }
+  const last = ex.sets[ex.sets.length - 1]
+
+  return (
+    <section className="card" aria-label={ex.name} style={{ padding: 14 }}>
+      <div className="row spread gap-8" style={{ marginBottom: 4 }}>
+        <div style={{ fontSize: 16, fontWeight: 800 }}>{ex.name}</div>
+        {untouched && (
+          <div className="row gap-6">
+            {alternatives.length > 0 && (
+              <select
+                aria-label={`Swap ${ex.name}`}
+                value=""
+                onChange={(e) => onSwap(e.target.value)}
+                className="pill"
+                style={{ border: 0, height: 36, width: 88, font: 'inherit', fontSize: 12.5, fontWeight: 600 }}
+              >
+                <option value="" disabled>Swap</option>
+                {alternatives.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            )}
+            <button
+              className="pill"
+              aria-label={`Remove ${ex.name}`}
+              onClick={onRemove}
+              style={{ border: 0, height: 36, cursor: 'pointer' }}
+            >
+              <Icon name="trash" size={14} />
+            </button>
+          </div>
+        )}
+      </div>
+      {info && <div className="muted" style={{ fontSize: 12.5, fontWeight: 500, lineHeight: 1.4 }}>{info.what}</div>}
+      {ex.note && (
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent)', marginTop: 6 }}>{ex.note}</div>
+      )}
+
+      <div className="col gap-8" style={{ marginTop: 12 }}>
+        <div className="muted" style={{ ...GRID, fontSize: 11, fontWeight: 700 }}>
+          <span>Set</span><span>kg</span><span>Reps</span><span />
+        </div>
+        {ex.sets.map((s, i) => (
+          <div key={i} style={GRID}>
+            <span className="tnum" style={{ fontWeight: 700 }}>{i + 1}</span>
+            <input
+              className="input tnum"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              aria-label={`${ex.name} set ${i + 1} weight in kg`}
+              value={s.kg}
+              disabled={s.done}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => editSet(i, { kg: e.target.value })}
+            />
+            <input
+              className="input tnum"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              aria-label={`${ex.name} set ${i + 1} reps`}
+              value={s.reps}
+              disabled={s.done}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => editSet(i, { reps: e.target.value })}
+            />
+            <button
+              aria-label={`${ex.name} set ${i + 1} done`}
+              aria-pressed={s.done}
+              disabled={!s.done && !canTick(ex.exerciseId, s)}
+              onClick={() => onTick(i)}
+              style={{
+                height: 44, borderRadius: 14, border: 0, cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: s.done ? 'var(--protein)' : 'var(--surface-3)',
+                opacity: s.done || canTick(ex.exerciseId, s) ? 1 : 0.4,
+              }}
+            >
+              <Icon name="check" size={20} stroke={2.6} color={s.done ? '#fff' : 'var(--ink-3)'} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className="row gap-8" style={{ marginTop: 10 }}>
+        <button
+          className="pill"
+          style={{ border: 0, height: 36, cursor: 'pointer' }}
+          onClick={() => onChange({ ...ex, sets: [...ex.sets, { kg: last.kg, reps: last.reps, done: false }] })}
+        >
+          <Icon name="plus" size={13} /> Set
+        </button>
+        {ex.sets.length > 1 && !last.done && (
+          <button
+            className="pill"
+            style={{ border: 0, height: 36, cursor: 'pointer' }}
+            onClick={() => onChange({ ...ex, sets: ex.sets.slice(0, -1) })}
+          >
+            <Icon name="minus" size={13} /> Set
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+const GRID = {
+  display: 'grid',
+  gridTemplateColumns: '24px 1fr 1fr 56px',
+  gap: 8,
+  alignItems: 'center',
+} as const
+
+function AddExercise({ history, onAdd }: { history: Workout[]; onAdd: (e: SessionExercise) => void }) {
+  const [name, setName] = useState('')
+  const past = history.flatMap((w) => (w.kind === 'strength' ? w.exercises.map((e) => e.name) : []))
+  const names = [...new Set([...EXERCISES.map((e) => e.name), ...past])].sort()
+  return (
+    <form
+      className="card"
+      style={{ padding: 14 }}
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!name.trim()) return
+        onAdd(exerciseByName(name, history))
+        setName('')
+      }}
+    >
+      <label htmlFor="add-exercise" className="section-title">Add an exercise</label>
+      <div className="row gap-8" style={{ marginTop: 10 }}>
+        <input
+          id="add-exercise"
+          className="input"
+          list="exercise-names"
+          autoComplete="off"
+          placeholder="Pick one or type any name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <datalist id="exercise-names">
+          {names.map((n) => <option key={n} value={n} />)}
+        </datalist>
+        <button className="btn" style={{ width: 'auto', height: 44 }} disabled={!name.trim()}>Add</button>
+      </div>
+    </form>
+  )
+}
+
+function RestBar({ endsAt, onAdd, onStop }: { endsAt: number; onAdd: () => void; onStop: () => void }) {
+  const [now, setNow] = useState(() => Date.now())
+  const left = Math.max(0, Math.ceil((endsAt - now) / 1000))
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setNow(Date.now())
+      if (Date.now() < endsAt) return
+      // Only buzz if it ended just now, not if the app was reopened later.
+      if (Date.now() - endsAt < 2000) navigator.vibrate?.([200, 100, 200])
+      onStop()
+    }, 250)
+    return () => clearInterval(t)
+  }, [endsAt, onStop])
+
+  return (
+    <div
+      className="row spread"
+      style={{
+        padding: '12px 18px max(12px, env(safe-area-inset-bottom))',
+        background: 'var(--ink)', color: '#fff', flexShrink: 0,
+      }}
+    >
+      <div role="timer" aria-label="Rest">
+        <span style={{ fontSize: 12.5, fontWeight: 600, opacity: 0.75, marginRight: 10 }}>Rest</span>
+        <span className="tnum" style={{ fontSize: 28, fontWeight: 800 }}>
+          {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+        </span>
+      </div>
+      <div className="row gap-8">
+        <button className="pill" style={{ border: 0, height: 40, cursor: 'pointer' }} onClick={onAdd}>+30s</button>
+        <button className="pill" style={{ border: 0, height: 40, cursor: 'pointer' }} onClick={onStop}>Skip</button>
+      </div>
+    </div>
+  )
+}
