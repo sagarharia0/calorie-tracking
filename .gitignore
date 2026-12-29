@@ -23,6 +23,7 @@ functions/lib
 .env
 .env.*
 !.env.example
+gha-creds-*.json
 
 # Firebase local state
 .firebase

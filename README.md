@@ -111,8 +111,13 @@ One-time setup by the repository owner:
 
 1. Add a Claude credential as a repository secret: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY`. Without one, the review is skipped with a warning.
 2. Protect `main` and require the `Lint`, `Unit tests`, `Build` and `Emulator tests` checks.
+3. Allow deploys: run [scripts/setup-deploy-access.sh](scripts/setup-deploy-access.sh) once in [Google Cloud Shell](https://shell.cloud.google.com), and add the `VITE_FIREBASE_*` values as Actions variables.
 
 ### Deploy
+
+Merging to `main` runs the checks again, then [deploys the site](.github/workflows/deploy.yml). Rules and functions are deployed by hand. If `firestore.rules` changed, the site deploy stops until you deploy the rules and run the workflow yourself from the Actions tab.
+
+To deploy by hand:
 
 ```bash
 # One-time setup
