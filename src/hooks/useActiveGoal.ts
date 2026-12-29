@@ -11,10 +11,7 @@ export function useActiveGoal(date: DateKey | undefined) {
   const [goals, setGoals] = useState<Goal[] | null>(null)
 
   useEffect(() => {
-    if (!user) {
-      setGoals(null)
-      return
-    }
+    if (!user) return
     return subscribeToGoals(user.uid, setGoals)
   }, [user])
 

@@ -103,6 +103,15 @@ npm test             # unit tests
 npm run test:db      # save tests against the local Firestore emulator (needs Java)
 ```
 
+### Pull request checks
+
+Every pull request runs [lint, unit tests, build and emulator tests](.github/workflows/checks.yml), plus a [Claude review](.github/workflows/claude-review.yml) that follows [REVIEW.md](REVIEW.md) and only comments.
+
+One-time setup by the repository owner:
+
+1. Add a Claude credential as a repository secret: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY`. Without one, the review is skipped with a warning.
+2. Protect `main` and require the `Lint`, `Unit tests`, `Build` and `Emulator tests` checks.
+
 ### Deploy
 
 ```bash

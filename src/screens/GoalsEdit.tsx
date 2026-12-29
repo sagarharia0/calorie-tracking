@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
@@ -17,29 +17,22 @@ const PRESETS = [
   { name: 'Low carb', c: 20, p: 35, f: 45 },
 ] as const
 
+const DEFAULT_TARGET = { kcal: 2200, carbsPct: 45, proteinPct: 30, fatPct: 25 }
+
 export default function GoalsEdit() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const today = todayKey()
   const { goal: activeGoal } = useActiveGoal(today)
 
-  const [kcal, setKcal] = useState(2200)
-  const [carbsPct, setCarbsPct] = useState(45)
-  const [proteinPct, setProteinPct] = useState(30)
-  const [fatPct, setFatPct] = useState(25)
+  // Edits sit on top of the active goal, so a goal that loads late fills in
+  // the rest without undoing them.
+  const [edits, setEdits] = useState<Partial<typeof DEFAULT_TARGET>>({})
+  const { kcal, carbsPct, proteinPct, fatPct } = { ...(activeGoal ?? DEFAULT_TARGET), ...edits }
+  const edit = (patch: Partial<typeof DEFAULT_TARGET>) => setEdits((prev) => ({ ...prev, ...patch }))
   const [effectiveFrom, setEffectiveFrom] = useState(today)
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-
-  // Initialise from the active goal (once it loads).
-  useEffect(() => {
-    if (activeGoal) {
-      setKcal(activeGoal.kcal)
-      setCarbsPct(activeGoal.carbsPct)
-      setProteinPct(activeGoal.proteinPct)
-      setFatPct(activeGoal.fatPct)
-    }
-  }, [activeGoal?.id])
 
   const totalPct = carbsPct + proteinPct + fatPct
   const validPct = totalPct === 100
@@ -118,17 +111,17 @@ export default function GoalsEdit() {
             <div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>kcal / day</div>
           </div>
           <div className="stepper">
-            <button onClick={() => setKcal(Math.max(1200, kcal - 50))} style={{ cursor: 'pointer' }}>−</button>
+            <button onClick={() => edit({ kcal: Math.max(1200, kcal - 50) })} style={{ cursor: 'pointer' }}>−</button>
             <input
               type="range"
               min={1400}
               max={3500}
               step={50}
               value={kcal}
-              onChange={(e) => setKcal(+e.target.value)}
+              onChange={(e) => edit({ kcal: +e.target.value })}
               style={{ flex: 1, accentColor: 'var(--ink)' }}
             />
-            <button onClick={() => setKcal(Math.min(3500, kcal + 50))} style={{ cursor: 'pointer' }}>+</button>
+            <button onClick={() => edit({ kcal: Math.min(3500, kcal + 50) })} style={{ cursor: 'pointer' }}>+</button>
           </div>
           <div className="row spread" style={{ marginTop: 10, fontSize: 11, color: 'var(--ink-3)', fontWeight: 600 }}>
             <span>1,400</span>
@@ -143,11 +136,7 @@ export default function GoalsEdit() {
             return (
               <button
                 key={pr.name}
-                onClick={() => {
-                  setCarbsPct(pr.c)
-                  setProteinPct(pr.p)
-                  setFatPct(pr.f)
-                }}
+                onClick={() => edit({ carbsPct: pr.c, proteinPct: pr.p, fatPct: pr.f })}
                 style={{
                   border: 0,
                   padding: '10px 14px',
@@ -189,11 +178,11 @@ export default function GoalsEdit() {
             <span style={{ width: `${fatPct}%`, background: 'var(--fat)' }} />
           </div>
 
-          <MacroSlider name="Carbs" varName="carbs" pct={carbsPct} grams={grams.c_g} kcal={grams.c_g * 4} onChange={setCarbsPct} />
+          <MacroSlider name="Carbs" varName="carbs" pct={carbsPct} grams={grams.c_g} kcal={grams.c_g * 4} onChange={(v) => edit({ carbsPct: v })} />
           <div style={{ height: 14 }} />
-          <MacroSlider name="Protein" varName="protein" pct={proteinPct} grams={grams.p_g} kcal={grams.p_g * 4} onChange={setProteinPct} />
+          <MacroSlider name="Protein" varName="protein" pct={proteinPct} grams={grams.p_g} kcal={grams.p_g * 4} onChange={(v) => edit({ proteinPct: v })} />
           <div style={{ height: 14 }} />
-          <MacroSlider name="Fat" varName="fat" pct={fatPct} grams={grams.f_g} kcal={grams.f_g * 9} onChange={setFatPct} />
+          <MacroSlider name="Fat" varName="fat" pct={fatPct} grams={grams.f_g} kcal={grams.f_g * 9} onChange={(v) => edit({ fatPct: v })} />
         </div>
 
         <div className="card" style={{ marginBottom: 14 }}>
