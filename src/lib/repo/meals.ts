@@ -3,7 +3,7 @@ import {
   onSnapshot, writeBatch, increment, type Unsubscribe,
 } from 'firebase/firestore'
 import { db } from '../firebase'
-import { ensureDay } from './days'
+import { settleWrite } from './settleWrite'
 import { G_PER_UNIT } from '../macros'
 import type { Meal, DateKey } from '../../types/firestore'
 
@@ -21,28 +21,34 @@ export async function listMeals(uid: string, dateKey: DateKey): Promise<Meal[]> 
 }
 
 // Adds a meal and bumps the cached day totals atomically.
-// Day doc is ensured first (a no-op when it already exists), so the batch
-// always finds a valid target for the increment update.
+// The day is merged rather than read first, so this works offline and
+// creates the day doc when it's missing.
 export async function addMeal(
   uid: string,
   dateKey: DateKey,
   data: Omit<Meal, 'id'>,
 ): Promise<string> {
-  await ensureDay(uid, dateKey)
   const newMealRef = doc(mealsCol(uid, dateKey))
   const alcohol_g = data.alcohol_g ?? 0
   const batch = writeBatch(db)
   batch.set(newMealRef, data)
-  batch.update(dayRef(uid, dateKey), {
-    'totals.kcal': increment(data.kcal),
-    'totals.c_g': increment(data.c_g),
-    'totals.p_g': increment(data.p_g),
-    'totals.f_g': increment(data.f_g),
-    'totals.alcohol_g': increment(alcohol_g),
-    'totals.units': increment(alcohol_g / G_PER_UNIT),
-    'totals.mealCount': increment(1),
-  })
-  await batch.commit()
+  batch.set(
+    dayRef(uid, dateKey),
+    {
+      date: dateKey,
+      totals: {
+        kcal: increment(data.kcal),
+        c_g: increment(data.c_g),
+        p_g: increment(data.p_g),
+        f_g: increment(data.f_g),
+        alcohol_g: increment(alcohol_g),
+        units: increment(alcohol_g / G_PER_UNIT),
+        mealCount: increment(1),
+      },
+    },
+    { merge: true },
+  )
+  await settleWrite(batch.commit())
   return newMealRef.id
 }
 
@@ -82,7 +88,7 @@ export async function updateMeal(
     'totals.alcohol_g': increment(nextAlcohol - prevAlcohol),
     'totals.units': increment((nextAlcohol - prevAlcohol) / G_PER_UNIT),
   })
-  await batch.commit()
+  await settleWrite(batch.commit())
 }
 
 export async function deleteMeal(uid: string, dateKey: DateKey, id: string): Promise<void> {
@@ -102,7 +108,7 @@ export async function deleteMeal(uid: string, dateKey: DateKey, id: string): Pro
     'totals.units': increment(-alcohol_g / G_PER_UNIT),
     'totals.mealCount': increment(-1),
   })
-  await batch.commit()
+  await settleWrite(batch.commit())
 }
 
 export function subscribeToMeals(

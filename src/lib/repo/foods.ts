@@ -1,5 +1,5 @@
 import {
-  collection, doc, addDoc, deleteDoc, getDoc, getDocs, updateDoc, query, where, orderBy, limit,
+  collection, doc, setDoc, deleteDoc, getDoc, getDocs, updateDoc, query, orderBy,
   onSnapshot, serverTimestamp, deleteField, increment, type Unsubscribe,
 } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -14,36 +14,33 @@ export async function getFood(uid: string, id: string): Promise<Food | null> {
   return { id: snap.id, ...(snap.data() as Omit<Food, 'id'>) }
 }
 
-export async function listRecentFoods(uid: string, n = 20): Promise<Food[]> {
-  const snap = await getDocs(query(foodsCol(uid), orderBy('lastUsedAt', 'desc'), limit(n)))
+export async function listFoods(uid: string): Promise<Food[]> {
+  const snap = await getDocs(foodsCol(uid))
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Food, 'id'>) }))
 }
 
-// Prefix search by lowercased name. Requires writes to set `nameLower`
-// alongside `name` — handled by addFood below.
-// Upper bound uses U+F8FF (high BMP private-use code point) as a sentinel
-// so the range matches "everything starting with prefix".
-export async function searchFoodsByPrefix(uid: string, prefix: string, n = 10): Promise<Food[]> {
-  const p = prefix.toLowerCase()
-  if (!p) return []
-  const q = query(
+export function subscribeToFoods(
+  uid: string,
+  cb: (foods: Food[]) => void,
+  onError: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
     foodsCol(uid),
-    where('nameLower', '>=', p),
-    where('nameLower', '<=', p + ''),
-    orderBy('nameLower'),
-    limit(n),
+    (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Food, 'id'>) }))),
+    onError,
   )
-  const snap = await getDocs(q)
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Food, 'id'>) }))
 }
 
-export async function addFood(uid: string, data: Omit<Food, 'id'>): Promise<string> {
-  const ref = await addDoc(foodsCol(uid), {
-    ...data,
-    nameLower: data.name.toLowerCase(),
-    lastUsedAt: serverTimestamp(),
-  })
-  return ref.id
+export const newFoodId = (uid: string): string => doc(foodsCol(uid)).id
+
+// `id` lets callers link the food before the write is confirmed.
+export async function addFood(
+  uid: string,
+  data: Omit<Food, 'id'>,
+  id: string = newFoodId(uid),
+): Promise<string> {
+  await setDoc(foodRef(uid, id), { ...data, lastUsedAt: serverTimestamp() })
+  return id
 }
 
 export async function deleteFood(uid: string, id: string): Promise<void> {
@@ -51,8 +48,14 @@ export async function deleteFood(uid: string, id: string): Promise<void> {
 }
 
 // Bump useCount and lastUsedAt — call when this food gets logged into a meal.
-export async function bumpFoodUse(uid: string, id: string): Promise<void> {
+// `changes` carries any corrections made while logging it.
+export async function bumpFoodUse(
+  uid: string,
+  id: string,
+  changes: Partial<Pick<Food, 'name' | 'barcode' | 'per100g'>> = {},
+): Promise<void> {
   await updateDoc(foodRef(uid, id), {
+    ...changes,
     useCount: increment(1),
     lastUsedAt: serverTimestamp(),
   })

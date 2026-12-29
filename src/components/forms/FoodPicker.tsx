@@ -1,69 +1,39 @@
-import { useEffect, useState } from 'react'
-import { Timestamp } from 'firebase/firestore'
+import { useMemo } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
-import {
-  listRecentFoods,
-  markFoodAsGood,
-  searchFoodsByPrefix,
-  unmarkFoodAsGood,
-} from '../../lib/repo/foods'
+import { isPerServing, searchFoods } from '../../lib/foodLibrary'
+import { markFoodAsGood, unmarkFoodAsGood } from '../../lib/repo/foods'
 import type { Food } from '../../types/firestore'
 
 // Inline picker rendered beneath an item-name input. When `open` is true:
 //   - empty `query` → list of recent foods (top 6)
-//   - non-empty `query` → prefix matches via the foods.nameLower index
+//   - non-empty `query` → any-word, typo-tolerant matches (searchFoods)
 // Picks fire onPick(food). The buttons use onMouseDown + preventDefault so
 // the parent input doesn't blur before the click registers.
 export function FoodPicker({
+  foods,
+  loadError,
   query,
   open,
   onPick,
 }: {
+  foods: Food[] | null
+  loadError: boolean
   query: string
   open: boolean
   onPick: (f: Food) => void
 }) {
   const { user } = useAuth()
-  const [results, setResults] = useState<Food[]>([])
-  const [loading, setLoading] = useState(false)
-  const [searchError, setSearchError] = useState(false)
-
-  useEffect(() => {
-    if (!user || !open) {
-      setResults([])
-      setLoading(false)
-      setSearchError(false)
-      return
-    }
-    let cancelled = false
-    setLoading(true)
-    setSearchError(false)
-    const q = query.trim()
-    const t = setTimeout(async () => {
-      try {
-        const list = q.length === 0
-          ? await listRecentFoods(user.uid, 6)
-          : await searchFoodsByPrefix(user.uid, q, 8)
-        if (!cancelled) setResults(list)
-      } catch (err) {
-        console.error('[FoodPicker] search failed:', err)
-        if (!cancelled) { setResults([]); setSearchError(true) }
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    }, q.length === 0 ? 0 : 180)
-    return () => {
-      cancelled = true
-      clearTimeout(t)
-    }
-  }, [user, query, open])
+  const results = useMemo(
+    () => (open && foods ? searchFoods(foods, query, query.trim() ? 8 : 6) : []),
+    [foods, query, open],
+  )
 
   if (!open) return null
 
   const isRecents = query.trim().length === 0
-  const showEmpty = !loading && results.length === 0 && isRecents
-  const showNoMatches = !loading && !searchError && results.length === 0 && !isRecents
-  const showSearchError = !loading && searchError && !isRecents
+  const showSearchError = loadError && !foods
+  const showEmpty = !!foods && results.length === 0 && isRecents
+  const showNoMatches = !!foods && results.length === 0 && !isRecents
 
   if (!showEmpty && !showNoMatches && !showSearchError && results.length === 0) return null
 
@@ -110,25 +80,12 @@ export function FoodPicker({
               onPick={() => onPick(f)}
               onToggleGood={async () => {
                 if (!user) return
-                if (f.goodFood) {
-                  await unmarkFoodAsGood(user.uid, f.id)
-                } else {
-                  await markFoodAsGood(user.uid, f.id, { markedBy: 'user' })
+                try {
+                  if (f.goodFood) await unmarkFoodAsGood(user.uid, f.id)
+                  else await markFoodAsGood(user.uid, f.id, { markedBy: 'user' })
+                } catch (err) {
+                  console.error('[FoodPicker] star failed:', err)
                 }
-                // Optimistically update local state so the star reflects immediately
-                // (the picker's own listener won't refire — it's not on a snapshot subscription).
-                setResults((prev) =>
-                  prev.map((r) =>
-                    r.id === f.id
-                      ? {
-                          ...r,
-                          goodFood: f.goodFood
-                            ? undefined
-                            : { markedBy: 'user', pinned: false, whyTags: [], addedAt: Timestamp.now() },
-                        }
-                      : r,
-                  ),
-                )
               }}
             />
           ))}
@@ -140,7 +97,7 @@ export function FoodPicker({
 
 function PickerRow({ f, onPick, onToggleGood }: { f: Food; onPick: () => void; onToggleGood: () => Promise<void> }) {
   const isGood = !!f.goodFood
-  const unitSuffix = f.defaultServing?.unit === 'ml' ? 'ml' : 'g'
+  const per = isPerServing(f) ? 'serving' : f.defaultServing?.unit === 'ml' ? '100ml' : '100g'
 
   return (
     <div
@@ -173,7 +130,7 @@ function PickerRow({ f, onPick, onToggleGood }: { f: Food; onPick: () => void; o
             {f.name}
           </div>
           <div className="muted tnum" style={{ fontSize: 11, fontWeight: 600, flexShrink: 0 }}>
-            {Math.round(f.per100g.kcal)} kcal/100{unitSuffix}
+            {Math.round(f.per100g.kcal)} kcal/{per}
             {f.useCount > 0 && ` · ${f.useCount}×`}
           </div>
         </div>
@@ -181,7 +138,7 @@ function PickerRow({ f, onPick, onToggleGood }: { f: Food; onPick: () => void; o
       <button
         onMouseDown={(e) => {
           e.preventDefault()
-          // Fire and forget — UI optimistically updates in onToggleGood.
+          // Fire and forget — the live foods subscription updates the star.
           void onToggleGood()
         }}
         aria-label={isGood ? 'Remove from Good Foods' : 'Mark as Good Food'}

@@ -8,7 +8,7 @@ A personal calorie & macro tracker built as a Progressive Web App. Targets Andro
 
 ## What it does
 
-- **Log meals** by typing items, picking from a personal foods library (recents + prefix search), or scanning a UK product barcode.
+- **Log meals** by typing items, picking from a personal foods library (recents + typo-tolerant search), or scanning a UK product barcode.
 - **Track macros** (carbs, protein, fat) and total kcal against a goal you can change over time. Goals are time-series — historical "vs. goal" charts use the goal that was active *then*.
 - **Smart Swap** — flagged items (high cal / high fat / high carb-share) get a `✨ Swap` button. Tap it for 3–5 LLM-generated alternatives with macro deltas and a reason.
 - **Good Foods** — a curated library of items you've marked good. Filter by hunger band (Snack / Light / Main) based on remaining kcal today. Hit "Suggest 5 for me" for AI proposals.
@@ -98,6 +98,8 @@ Apply the security rules from [firestore.rules](firestore.rules) in your Firebas
 npm run dev          # http://localhost:5173
 npm run build        # production build → dist/
 npm run preview      # preview the production build (test PWA install)
+npm test             # unit tests
+npm run test:db      # save tests against the local Firestore emulator (needs Java)
 ```
 
 ### Deploy

@@ -1,5 +1,5 @@
 import {
-  doc, getDoc, setDoc, updateDoc, onSnapshot, type Unsubscribe,
+  doc, getDoc, setDoc, updateDoc, onSnapshot, type DocumentData, type Unsubscribe,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import {
@@ -8,10 +8,17 @@ import {
 
 const dayRef = (uid: string, dateKey: DateKey) => doc(db, 'users', uid, 'days', dateKey)
 
+// Days created by logging a meal have no labelIds until one is applied.
+const toDay = (id: string, data: DocumentData): Day => ({
+  labelIds: [],
+  ...(data as Omit<Day, 'id' | 'labelIds'> & { labelIds?: string[] }),
+  id,
+})
+
 export async function getDay(uid: string, dateKey: DateKey): Promise<Day | null> {
   const snap = await getDoc(dayRef(uid, dateKey))
   if (!snap.exists()) return null
-  return { id: snap.id, ...(snap.data() as Omit<Day, 'id'>) }
+  return toDay(snap.id, snap.data())
 }
 
 // Create the day doc if missing. Safe to call repeatedly.
@@ -38,6 +45,6 @@ export function subscribeToDay(
   uid: string, dateKey: DateKey, cb: (day: Day | null) => void,
 ): Unsubscribe {
   return onSnapshot(dayRef(uid, dateKey), (snap) => {
-    cb(snap.exists() ? { id: snap.id, ...(snap.data() as Omit<Day, 'id'>) } : null)
+    cb(snap.exists() ? toDay(snap.id, snap.data()) : null)
   })
 }

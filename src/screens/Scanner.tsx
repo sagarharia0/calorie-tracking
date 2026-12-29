@@ -4,6 +4,10 @@ import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { todayKey, formatShortDate } from '../lib/dateKey'
 import { lookupBarcode, parseQuantity, type OffProduct } from '../lib/openfoodfacts'
+import { useAuth } from '../contexts/AuthContext'
+import { findByBarcode } from '../lib/foodLibrary'
+import { listFoods } from '../lib/repo/foods'
+import type { Food } from '../types/firestore'
 
 // Minimal type for the BarcodeDetector API. Available in Chromium-based
 // browsers (Chrome on Android being the primary target). lib.dom.d.ts
@@ -34,7 +38,19 @@ type CameraState =
   | { phase: 'permissionDenied' }
   | { phase: 'error'; message: string }
 
+// A previously saved food, shaped like a lookup result so both take one path.
+const savedToProduct = (f: Food, barcode: string): OffProduct => ({
+  barcode,
+  name: f.name,
+  brand: null, // saved names already include the brand
+  per100g: f.per100g,
+  servingSize: f.defaultServing ? `${f.defaultServing.qty} ${f.defaultServing.unit}` : null,
+  quantity: null,
+})
+
 export default function Scanner() {
+  const { user } = useAuth()
+  const uid = user?.uid
   const navigate = useNavigate()
   const location = useLocation()
   const { dateKey: stateDate } = (location.state ?? {}) as { dateKey?: string }
@@ -60,6 +76,8 @@ export default function Scanner() {
       setCamera({ phase: 'unsupported' })
       return
     }
+    // Falls back to Open Food Facts alone if the library can't be read.
+    const library = uid ? listFoods(uid).catch(() => []) : Promise.resolve([])
     let cancelled = false
     let raf: number | undefined
 
@@ -78,7 +96,8 @@ export default function Scanner() {
       const next = [...scannedRef.current, pendingItem]
       updateScanned(next)
       try {
-        const product = await lookupBarcode(barcode)
+        const saved = findByBarcode(await library, barcode)
+        const product = saved ? savedToProduct(saved, barcode) : await lookupBarcode(barcode)
         if (cancelled) return
         updateScanned(
           scannedRef.current.map((s) =>
@@ -168,7 +187,7 @@ export default function Scanner() {
       cancelled = true
       stopCamera()
     }
-  }, [])
+  }, [uid])
 
   const okItems = scanned.filter((s) => s.status === 'ok')
   const okCount = okItems.length

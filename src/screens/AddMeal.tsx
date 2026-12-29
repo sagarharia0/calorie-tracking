@@ -6,7 +6,10 @@ import { Screen } from '../components/ui/Screen'
 import { FoodPicker } from '../components/forms/FoodPicker'
 import { useAuth } from '../contexts/AuthContext'
 import { addMeal, deleteMeal, getMeal, updateMeal } from '../lib/repo/meals'
-import { addFood, bumpFoodUse } from '../lib/repo/foods'
+import { addFood, bumpFoodUse, listFoods, newFoodId } from '../lib/repo/foods'
+import { settleWrite } from '../lib/repo/settleWrite'
+import { findSavedFood, matchesSaved, portionFor } from '../lib/foodLibrary'
+import { useFoods } from '../hooks/useFoods'
 import { todayKey, formatShortDate } from '../lib/dateKey'
 import type { AmountUnit, Food, Meal, MealItem, MealType } from '../types/firestore'
 
@@ -107,6 +110,7 @@ function defaultMealTypeForNow(): MealType {
 
 export default function AddMeal() {
   const { user } = useAuth()
+  const { foods, error: foodsError } = useFoods()
   const navigate = useNavigate()
   const location = useLocation()
   const { date, mealId } = useParams()
@@ -178,19 +182,16 @@ export default function AddMeal() {
 
   const onPickFood = (idx: number, f: Food) => {
     const current = items[idx]
-    const fallbackQty = f.defaultServing?.qty ?? 100
-    const fallbackUnit: AmountUnit = f.defaultServing?.unit ?? 'g'
-    const amt = toNum(current.amount) || fallbackQty
-    const unit: AmountUnit = current.amount ? current.unit : fallbackUnit
-    const factor = unit === 'serving' ? 1 : amt / 100
+    const p = portionFor(f, { amount: toNum(current.amount), unit: current.unit })
     updateItem(idx, {
       name: f.name,
-      amount: String(amt),
-      unit,
-      kcal: String(Math.round(f.per100g.kcal * factor)),
-      c_g: String(Math.round(f.per100g.c_g * factor)),
-      p_g: String(Math.round(f.per100g.p_g * factor)),
-      f_g: String(Math.round(f.per100g.f_g * factor)),
+      amount: String(p.amount),
+      unit: p.unit,
+      kcal: String(p.kcal),
+      c_g: String(p.c_g),
+      p_g: String(p.p_g),
+      f_g: String(p.f_g),
+      barcode: f.barcode,
       foodId: f.id,
       saveAsFood: false,
     })
@@ -233,11 +234,12 @@ export default function AddMeal() {
     setSaving(true)
     setErr(null)
     try {
-      // 1. For drafts marked "Save as food" (no existing foodId, g/ml unit):
-      //    addFood first so the resulting foodId can be linked into the meal.
-      // 2. Already-picked foodIds get bumped after the meal write so useCount tracks usage.
+      // Drafts marked "Save as food" reuse the matching saved food when there
+      // is one, and only otherwise create a new one. Food writes are queued
+      // separately so a failed one can't block the meal.
+      const library = [...(foods ?? (await listFoods(user.uid).catch(() => [])))]
       const itemsToWrite: MealItem[] = []
-      const bumpIds: string[] = []
+      const foodWrites: (() => Promise<unknown>)[] = []
       for (const draft of items) {
         const trimmedName = draft.name.trim()
         if (trimmedName.length === 0) continue
@@ -254,7 +256,11 @@ export default function AddMeal() {
         }
         if (draft.foodId) {
           itemsToWrite.push({ ...base, foodId: draft.foodId })
-          bumpIds.push(draft.foodId)
+          const { foodId } = draft
+          // The food may have been deleted since this meal was logged.
+          if (library.some((f) => f.id === foodId)) {
+            foodWrites.push(() => bumpFoodUse(user.uid, foodId))
+          }
           continue
         }
         const eligibleSave =
@@ -264,23 +270,41 @@ export default function AddMeal() {
           base.kcal > 0
         if (eligibleSave) {
           const factor = 100 / amt
-          const newId = await addFood(user.uid, {
+          const per100g = {
+            kcal: round1(base.kcal * factor),
+            c_g: round1(base.c_g * factor),
+            p_g: round1(base.p_g * factor),
+            f_g: round1(base.f_g * factor),
+          }
+          const barcode = draft.barcode ? { barcode: draft.barcode } : {}
+          const saved = findSavedFood(library, { name: trimmedName, ...barcode })
+          if (saved) {
+            const changes = {
+              ...(saved.name !== trimmedName ? { name: trimmedName } : {}),
+              ...(saved.barcode ? {} : barcode),
+              ...(matchesSaved(saved, amt, base)
+                ? {}
+                : { per100g: { ...saved.per100g, ...per100g } }),
+            }
+            foodWrites.push(() => bumpFoodUse(user.uid, saved.id, changes))
+            itemsToWrite.push({ ...base, foodId: saved.id })
+            continue
+          }
+          const id = newFoodId(user.uid)
+          const food: Omit<Food, 'id'> = {
             name: trimmedName,
-            ...(draft.barcode ? { barcode: draft.barcode } : {}),
-            per100g: {
-              kcal: round1(base.kcal * factor),
-              c_g: round1(base.c_g * factor),
-              p_g: round1(base.p_g * factor),
-              f_g: round1(base.f_g * factor),
-            },
+            ...barcode,
+            per100g,
             defaultServing: { qty: amt, unit: draft.unit },
             kind: 'ingredient',
             // Barcode-prefilled rows came from OFF; otherwise manual entry.
             source: draft.barcode ? 'barcode' : 'manual',
             useCount: 1,
             lastUsedAt: Timestamp.now(),
-          })
-          itemsToWrite.push({ ...base, foodId: newId })
+          }
+          library.push({ id, ...food })
+          foodWrites.push(() => addFood(user.uid, food, id))
+          itemsToWrite.push({ ...base, foodId: id })
         } else {
           itemsToWrite.push(base)
         }
@@ -311,11 +335,8 @@ export default function AddMeal() {
         })
       }
 
-      // Pre-existing foodIds: bump useCount + lastUsedAt.
-      // Newly created foods already have useCount 1 from addFood.
-      for (const id of bumpIds) {
-        await bumpFoodUse(user.uid, id)
-      }
+      // The meal is saved by now, so a food failure is logged, not shown.
+      await Promise.all(foodWrites.map((write) => settleWrite(write()).catch(() => {})))
 
       goBackAfterWrite()
     } catch (e) {
@@ -430,6 +451,8 @@ export default function AddMeal() {
           {items.map((it, i) => (
             <ItemRow
               key={i}
+              foods={foods}
+              foodsError={foodsError}
               draft={it}
               focused={focusIdx === i}
               onFocus={() => setFocusIdx(i)}
@@ -509,6 +532,8 @@ export default function AddMeal() {
 }
 
 function ItemRow({
+  foods,
+  foodsError,
   draft,
   focused,
   onFocus,
@@ -519,6 +544,8 @@ function ItemRow({
   onRemove,
   removable,
 }: {
+  foods: Food[] | null
+  foodsError: boolean
   draft: ItemDraft
   focused: boolean
   onFocus: () => void
@@ -572,7 +599,7 @@ function ItemRow({
         )}
       </div>
 
-      <FoodPicker query={draft.name} open={focused} onPick={onPickFood} />
+      <FoodPicker foods={foods} loadError={foodsError} query={draft.name} open={focused} onPick={onPickFood} />
 
       {draft.foodId && (
         <div
