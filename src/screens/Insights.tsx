@@ -19,16 +19,26 @@ import {
   streak,
   totalAlcoholUnits,
 } from '../lib/insightsCalc'
-import { insightSummary, type InsightSummaryOutput } from '../lib/cloud'
+import { insightSummary, type InsightSummaryInput, type InsightSummaryOutput } from '../lib/cloud'
 import type { Label } from '../types/firestore'
 
 const DOW_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 type SummaryState =
-  | { phase: 'idle' }
   | { phase: 'loading' }
   | { phase: 'ok'; data: InsightSummaryOutput }
   | { phase: 'error'; message: string }
+
+function readCachedSummary(cacheKey: string, hash: string): InsightSummaryOutput | null {
+  try {
+    const raw = localStorage.getItem(cacheKey)
+    if (!raw) return null
+    const cached = JSON.parse(raw) as { hash: string; data: InsightSummaryOutput }
+    return cached.hash === hash ? cached.data : null
+  } catch {
+    return null // Corrupt cache entry, so refetch.
+  }
+}
 
 export default function Insights() {
   const { user, diet } = useAuth()
@@ -44,13 +54,10 @@ export default function Insights() {
     return subscribeToLabels(user.uid, setLabels)
   }, [user])
 
-  const [summary, setSummary] = useState<SummaryState>({ phase: 'idle' })
-
-  // Fire LLM call once data + goal are loaded. Caches per-user in localStorage,
-  // keyed by a content hash of the request — same numbers + same goal = no call.
-  useEffect(() => {
-    if (daysLoading || !todayGoal || !user) return
-    let cancelled = false
+  // The request as JSON, so the paid LLM call repeats only when its content
+  // changes, not when Firestore re-sends the same data. Null until loaded.
+  const buildRequest = (): string | null => {
+    if (daysLoading || !todayGoal) return null
     const goalGrams = gramsFromGoal(
       todayGoal.kcal, todayGoal.carbsPct, todayGoal.proteinPct, todayGoal.fatPct,
     )
@@ -88,7 +95,7 @@ export default function Insights() {
       }
     })
 
-    const apiInput = {
+    const input: InsightSummaryInput = {
       days: apiDays,
       goal: {
         kcal: todayGoal.kcal,
@@ -102,47 +109,49 @@ export default function Insights() {
       // diet (below) so changing it busts the cached narrative.
       ...(diet ? { diet } : {}),
     }
+    return JSON.stringify(input)
+  }
+  const request = buildRequest()
+  const requestHash = request && todayGoal ? `${request}|${todayGoal.id}` : null
+  const uid = user?.uid
 
-    // Content-hash cache. Same input → same output, no LLM call.
-    // Bumping the version key (v1 → v2) invalidates all cached entries
-    // — useful when prompt or schema changes meaningfully.
-    const cacheKey = `insightSummary:v1:${user.uid}`
-    const inputHash = JSON.stringify(apiInput) + '|' + todayGoal.id
-    try {
-      const raw = localStorage.getItem(cacheKey)
-      if (raw) {
-        const cached = JSON.parse(raw) as { hash: string; data: InsightSummaryOutput }
-        if (cached.hash === inputHash) {
-          setSummary({ phase: 'ok', data: cached.data })
-          return
-        }
-      }
-    } catch {
-      // Corrupt cache entry — fall through and refetch.
-    }
+  const [result, setResult] = useState<{ hash: string; state: SummaryState } | null>(null)
+  const summary: SummaryState =
+    result && result.hash === requestHash ? result.state : { phase: 'loading' }
 
-    setSummary({ phase: 'loading' })
-    insightSummary(apiInput)
-      .then((data) => {
-        if (cancelled) return
+  // Content-hash cache, per user, in localStorage. Same input → same output,
+  // no LLM call. Bumping the version key (v1 → v2) invalidates all cached
+  // entries — useful when prompt or schema changes meaningfully.
+  useEffect(() => {
+    if (!uid || !request || !requestHash) return
+    let cancelled = false
+    const cacheKey = `insightSummary:v1:${uid}`
+    const load = async (): Promise<InsightSummaryOutput> => {
+      const cached = readCachedSummary(cacheKey, requestHash)
+      if (cached) return cached
+      const data = await insightSummary(JSON.parse(request) as InsightSummaryInput)
+      if (!cancelled) {
         try {
-          localStorage.setItem(cacheKey, JSON.stringify({ hash: inputHash, data }))
+          localStorage.setItem(cacheKey, JSON.stringify({ hash: requestHash, data }))
         } catch {
           // localStorage full or disabled — ignore; we still render the data.
         }
-        setSummary({ phase: 'ok', data })
+      }
+      return data
+    }
+    load()
+      .then((data) => {
+        if (!cancelled) setResult({ hash: requestHash, state: { phase: 'ok', data } })
       })
       .catch((err) => {
         if (cancelled) return
-        setSummary({
-          phase: 'error',
-          message: err instanceof Error ? err.message : 'AI provider error.',
-        })
+        const message = err instanceof Error ? err.message : 'AI provider error.'
+        setResult({ hash: requestHash, state: { phase: 'error', message } })
       })
     return () => {
       cancelled = true
     }
-  }, [daysLoading, todayGoal?.id, days, labels, user, diet])
+  }, [uid, request, requestHash])
 
   const within = useMemo(() => daysWithinKcal(days, goals), [days, goals])
   const hit = useMemo(() => daysHitMacros(days, goals), [days, goals])
@@ -335,7 +344,7 @@ export default function Insights() {
               What's working
             </span>
           </div>
-          {summary.phase === 'loading' || summary.phase === 'idle' ? (
+          {summary.phase === 'loading' ? (
             <div style={{ fontSize: 14, opacity: 0.6, lineHeight: 1.4 }}>Asking the LLM…</div>
           ) : summary.phase === 'error' ? (
             <div style={{ fontSize: 13, opacity: 0.85, lineHeight: 1.4 }}>

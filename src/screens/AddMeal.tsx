@@ -138,34 +138,37 @@ export default function AddMeal() {
   // round-trip on save (we don't want editing macros to overwrite the
   // logged time, and alcohol_g is preserved from the original record).
   const [editLoaded, setEditLoaded] = useState<Meal | null>(null)
-  const [loadingMeal, setLoadingMeal] = useState(isEdit)
+  // The meal whose load has finished, whether it worked or not.
+  const mealKey = isEdit ? `${dateKey}/${mealId}` : null
+  const [settledKey, setSettledKey] = useState<string | null>(null)
+  const loadingMeal = settledKey !== mealKey
+  const uid = user?.uid
 
   useEffect(() => {
-    if (!isEdit || !user || !mealId) return
+    if (!uid || !mealId) return
     let cancelled = false
-    setLoadingMeal(true)
-    getMeal(user.uid, dateKey, mealId)
+    getMeal(uid, dateKey, mealId)
       .then((m) => {
         if (cancelled) return
         if (!m) {
           setErr('Meal not found')
-          setLoadingMeal(false)
+          setSettledKey(mealKey)
           return
         }
         setEditLoaded(m)
         setType(m.type)
         setItems(m.items.length > 0 ? m.items.map(itemToDraft) : [emptyDraft()])
-        setLoadingMeal(false)
+        setSettledKey(mealKey)
       })
       .catch((e) => {
         if (cancelled) return
         setErr(e instanceof Error ? e.message : 'Failed to load meal')
-        setLoadingMeal(false)
+        setSettledKey(mealKey)
       })
     return () => {
       cancelled = true
     }
-  }, [isEdit, user?.uid, mealId, dateKey])
+  }, [uid, mealId, dateKey, mealKey])
 
   const updateItem = (idx: number, patch: Partial<ItemDraft>) =>
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)))

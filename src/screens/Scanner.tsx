@@ -62,7 +62,9 @@ export default function Scanner() {
   // keeping a ref alongside avoids stale-closure dedupe failures.
   const scannedRef = useRef<ScannedItem[]>([])
   const [scanned, setScanned] = useState<ScannedItem[]>([])
-  const [camera, setCamera] = useState<CameraState>({ phase: 'starting' })
+  const [camera, setCamera] = useState<CameraState>(() => ({
+    phase: window.BarcodeDetector ? 'starting' : 'unsupported',
+  }))
 
   const updateScanned = (next: ScannedItem[]) => {
     scannedRef.current = next
@@ -72,10 +74,7 @@ export default function Scanner() {
   // Start camera + start detection loop. Continues running until unmount —
   // each successful barcode appends to scanned[]; user taps Done when finished.
   useEffect(() => {
-    if (!window.BarcodeDetector) {
-      setCamera({ phase: 'unsupported' })
-      return
-    }
+    if (!window.BarcodeDetector) return
     // Falls back to Open Food Facts alone if the library can't be read.
     const library = uid ? listFoods(uid).catch(() => []) : Promise.resolve([])
     let cancelled = false

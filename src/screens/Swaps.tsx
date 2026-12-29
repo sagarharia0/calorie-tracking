@@ -9,7 +9,7 @@ import { useDay } from '../hooks/useDay'
 import { useActiveGoal } from '../hooks/useActiveGoal'
 import { flagItem } from '../lib/flags'
 import { gramsFromGoal } from '../lib/macros'
-import { requestSwaps, type SwapSuggestion } from '../lib/cloud'
+import { requestSwaps, type RequestSwapsInput, type SwapSuggestion } from '../lib/cloud'
 import { addFood } from '../lib/repo/foods'
 import type { MealItem } from '../types/firestore'
 
@@ -23,31 +23,21 @@ export default function Swaps() {
   const navigate = useNavigate()
   const { user, diet } = useAuth()
   const { day, meals, loading: dayLoading } = useDay(date)
-  const { goal } = useActiveGoal(date)
+  const { goal, loading: goalLoading } = useActiveGoal(date)
 
   const meal = meals.find((m) => m.id === mealId)
   const idx = Number(itemIdx ?? 0)
   const item: MealItem | undefined = meal?.items[idx]
 
-  const [state, setState] = useState<LoadState>({ phase: 'loading' })
   const [savedIdxs, setSavedIdxs] = useState<Set<number>>(new Set())
   const [savingIdx, setSavingIdx] = useState<number | null>(null)
 
-  // Fire the LLM call once we have everything we need (item + goal resolved).
-  // Dependent on item.name + amount + macros so a re-routed item refetches.
-  useEffect(() => {
-    if (!item || !meal || dayLoading) return
-    let cancelled = false
-    setState({ phase: 'loading' })
-    setSavedIdxs(new Set())
-
+  // The request as JSON, so the paid LLM call repeats only when its content
+  // changes, not when Firestore re-sends the same data. Null until loaded.
+  const buildRequest = (): string | null => {
+    if (!item || !meal || dayLoading || goalLoading) return null
     const goalKcal = goal?.kcal ?? 2200
-    const goalGrams = goal
-      ? gramsFromGoal(goal.kcal, goal.carbsPct, goal.proteinPct, goal.fatPct)
-      : { c_g: 250, p_g: 160, f_g: 70 }
-    const remainingKcal = Math.max(0, goalKcal - (day?.totals?.kcal ?? 0))
-
-    requestSwaps({
+    const input: RequestSwapsInput = {
       item: {
         name: item.name,
         kcal: item.kcal,
@@ -58,11 +48,31 @@ export default function Swaps() {
         unit: item.unit,
       },
       mealType: meal.type,
-      dailyContext: { remainingKcal, goalGrams },
+      dailyContext: {
+        remainingKcal: Math.max(0, goalKcal - (day?.totals?.kcal ?? 0)),
+        goalGrams: goal
+          ? gramsFromGoal(goal.kcal, goal.carbsPct, goal.proteinPct, goal.fatPct)
+          : { c_g: 250, p_g: 160, f_g: 70 },
+      },
       ...(diet ? { diet } : {}),
-    })
+    }
+    return JSON.stringify(input)
+  }
+  const request = buildRequest()
+
+  const [result, setResult] = useState<{ request: string; state: LoadState } | null>(null)
+  const [attempt, setAttempt] = useState(0) // bumped by Retry to ask again
+  const state: LoadState =
+    result && result.request === request ? result.state : { phase: 'loading' }
+
+  useEffect(() => {
+    if (!request) return
+    let cancelled = false
+    requestSwaps(JSON.parse(request) as RequestSwapsInput)
       .then((res) => {
-        if (!cancelled) setState({ phase: 'ok', swaps: res.swaps })
+        if (cancelled) return
+        setSavedIdxs(new Set())
+        setResult({ request, state: { phase: 'ok', swaps: res.swaps } })
       })
       .catch((err) => {
         if (cancelled) return
@@ -72,12 +82,12 @@ export default function Swaps() {
             : typeof err === 'string'
               ? err
               : 'AI provider error.'
-        setState({ phase: 'error', message })
+        setResult({ request, state: { phase: 'error', message } })
       })
     return () => {
       cancelled = true
     }
-  }, [item?.name, item?.kcal, item?.c_g, item?.p_g, item?.f_g, meal?.id, dayLoading, goal?.id, diet])
+  }, [request, attempt])
 
   const onAccept = async (sIdx: number, swap: SwapSuggestion) => {
     if (!user || savedIdxs.has(sIdx) || savingIdx !== null) return
@@ -195,36 +205,8 @@ export default function Swaps() {
               <ErrorState
                 message={state.message}
                 onRetry={() => {
-                  // Trigger the effect by tickling the state (cheapest re-run).
-                  setState({ phase: 'loading' })
-                  // Re-fire the LLM call directly.
-                  if (!item || !meal) return
-                  const goalKcal = goal?.kcal ?? 2200
-                  const goalGrams = goal
-                    ? gramsFromGoal(goal.kcal, goal.carbsPct, goal.proteinPct, goal.fatPct)
-                    : { c_g: 250, p_g: 160, f_g: 70 }
-                  const remainingKcal = Math.max(0, goalKcal - (day?.totals?.kcal ?? 0))
-                  requestSwaps({
-                    item: {
-                      name: item.name,
-                      kcal: item.kcal,
-                      c_g: item.c_g,
-                      p_g: item.p_g,
-                      f_g: item.f_g,
-                      amount: item.amount,
-                      unit: item.unit,
-                    },
-                    mealType: meal.type,
-                    dailyContext: { remainingKcal, goalGrams },
-                    ...(diet ? { diet } : {}),
-                  })
-                    .then((res) => setState({ phase: 'ok', swaps: res.swaps }))
-                    .catch((err) =>
-                      setState({
-                        phase: 'error',
-                        message: err instanceof Error ? err.message : 'AI provider error.',
-                      }),
-                    )
+                  setResult(null)
+                  setAttempt((n) => n + 1)
                 }}
               />
             )}
