@@ -130,7 +130,7 @@ export function portionFor(
       ? 1
       : food.defaultServing?.qty || 100
   const unit = keep ? typed.unit : (food.defaultServing?.unit ?? 'g')
-  return { amount, unit, ...scale(food.per100g, perServing ? amount : amount / 100) }
+  return { amount, unit, ...scale(food.per100g, perServing ? amount : amount / 10) }
 }
 
 // True when an entry is just the saved food at this amount, so nothing was
