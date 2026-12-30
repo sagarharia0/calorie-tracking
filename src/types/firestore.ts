@@ -80,6 +80,7 @@ export type MealItem = {
   foodId?: string
   pantryId?: string // eaten from "What I have in"
   pantryAmount?: number // whole g or ml taken from its stock
+  pantryFoodId?: string // its saved food; unlike foodId, a rename doesn't clear it
   barcode?: string
   amount: number
   unit: AmountUnit

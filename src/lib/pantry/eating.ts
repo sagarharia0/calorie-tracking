@@ -40,7 +40,7 @@ export function mealFor(
     type,
     time,
     ...macros,
-    items: [{ name: item.name, foodId: item.foodId, pantryId: item.id, pantryAmount: amount, amount, unit: item.unit, ...macros }],
+    items: [{ name: item.name, foodId: item.foodId, pantryId: item.id, pantryAmount: amount, pantryFoodId: item.foodId, amount, unit: item.unit, ...macros }],
   }
 }
 

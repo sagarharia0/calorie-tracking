@@ -147,7 +147,7 @@ describe('eating', () => {
     const corrected = food('f1', 'Pie', { per100g: { ...per100g, kcal: 200 } })
     expect(mealFor(item(), corrected, 150, 'Lunch', now).kcal).toBe(300)
     expect(mealFor(item(), undefined, 150, 'Lunch', now)).toMatchObject({
-      kcal: 150, items: [{ pantryId: 'i1', pantryAmount: 150, foodId: 'f1', amount: 150, unit: 'g', kcal: 150 }],
+      kcal: 150, items: [{ pantryId: 'i1', pantryAmount: 150, pantryFoodId: 'f1', foodId: 'f1', amount: 150, unit: 'g', kcal: 150 }],
     })
   })
 

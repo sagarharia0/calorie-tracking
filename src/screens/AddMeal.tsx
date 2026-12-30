@@ -35,7 +35,7 @@ type ItemDraft = {
   foodId?: string
   // Where a logged item came from in "What I have in". Never changed while
   // editing: `swapped` says whether a different food is picked right now.
-  stock?: { pantryId: string; amount: number; foodId?: string }
+  stock?: { pantryId: string; amount: number; foodId?: string; name: string }
   swapped?: boolean
   barcode?: string
   saveAsFood: boolean
@@ -88,7 +88,7 @@ const itemToDraft = (it: MealItem): ItemDraft => ({
   f_g: String(it.f_g),
   foodId: it.foodId,
   stock: it.pantryId
-    ? { pantryId: it.pantryId, amount: it.pantryAmount ?? 0, foodId: it.foodId }
+    ? { pantryId: it.pantryId, amount: it.pantryAmount ?? 0, foodId: it.pantryFoodId, name: it.name }
     : undefined,
   barcode: it.barcode,
   saveAsFood: false,
@@ -180,7 +180,12 @@ export default function AddMeal() {
   // useCount still bumps when user saves with a tweaked amount. A rename also keeps
   // the stock link: it's still the same food out of the cupboard.
   const onNameChange = (idx: number, name: string) =>
-    updateItem(idx, { name, foodId: undefined })
+    updateItem(idx, {
+      name,
+      foodId: undefined,
+      // Typing the original name back undoes a wrong pick.
+      ...(name.trim() === items[idx].stock?.name ? { swapped: false } : {}),
+    })
 
   const onPickFood = (idx: number, f: Food) => {
     const current = items[idx]
@@ -260,6 +265,7 @@ export default function AddMeal() {
           ...(draft.stock && !draft.swapped
             ? {
                 pantryId: draft.stock.pantryId,
+                ...(draft.stock.foodId ? { pantryFoodId: draft.stock.foodId } : {}),
                 pantryAmount: draft.unit === 'serving' ? draft.stock.amount : Math.round(amt),
               }
             : {}),

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { Timestamp } from 'firebase/firestore'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Food } from '../types/firestore'
+import type { Food, MealItem } from '../types/firestore'
 
 const h = vi.hoisted(() => ({
   user: { uid: 'u1' },
@@ -145,12 +145,17 @@ it.each([
 })
 
 it.each([
-  ['the same food', ['Fage Yoghurt'], 'p1'],
-  ['a different food', ['Rice'], undefined],
-  ['the wrong food, then the right one', ['Rice', 'Fage Yoghurt'], 'p1'],
-])('picking %s while editing', async (_, picks, pantryId) => {
+  ['picking the same food', 'Fage Yoghurt', ['pick Fage Yoghurt'], 'p1'],
+  ['picking a different food', 'Fage Yoghurt', ['pick Rice'], undefined],
+  ['picking the wrong food, then the right one', 'Fage Yoghurt', ['pick Rice', 'pick Fage Yoghurt'], 'p1'],
+  ['picking the wrong food, then typing the right one', 'Fage Yoghurt', ['pick Rice', 'type Fage Yoghurt'], 'p1'],
+  ['picking the right food after an earlier rename', 'My yoghurt', ['pick Fage Yoghurt'], 'p1'],
+])('stock link after %s while editing', async (_, logged, steps, pantryId) => {
   h.library = [saved, { ...saved, id: 'rice', name: 'Rice', barcode: undefined }]
-  const item = { name: 'Fage Yoghurt', foodId: 'saved', pantryId: 'p1', pantryAmount: 200, amount: 200, unit: 'g', kcal: 108, c_g: 6, p_g: 21, f_g: 0 }
+  const item = {
+    name: logged, pantryId: 'p1', pantryAmount: 200, pantryFoodId: 'saved', amount: 200, unit: 'g',
+    kcal: 108, c_g: 6, p_g: 21, f_g: 0,
+  }
   h.getMeal.mockResolvedValue({ id: 'm1', type: 'Lunch', time: Timestamp.fromMillis(1), ...item, items: [item] })
   render(
     <MemoryRouter initialEntries={['/day/2026-01-01/meal/m1/edit']}>
@@ -160,16 +165,18 @@ it.each([
       </Routes>
     </MemoryRouter>,
   )
-  const name = await screen.findByDisplayValue('Fage Yoghurt')
+  const name = await screen.findByDisplayValue(logged)
   fireEvent.change(screen.getByPlaceholderText('150'), { target: { value: '150' } })
-  for (const pick of picks) {
+  for (const step of steps) {
+    const [action, food] = [step.slice(0, 4), step.slice(5)]
     fireEvent.focus(name)
-    fireEvent.change(name, { target: { value: pick.slice(0, 4) } })
-    fireEvent.mouseDown(screen.getByText(pick))
+    fireEvent.change(name, { target: { value: action === 'pick' ? food.slice(0, 4) : food } })
+    if (action === 'pick') fireEvent.mouseDown(screen.getByText(food))
   }
   fireEvent.click(screen.getByRole('button', { name: 'Update' }))
   await screen.findByText('saved')
-  const [updated] = (h.updateMeal.mock.calls as unknown as [string, string, string, { items: { pantryId?: string; pantryAmount?: number }[] }][])[0][3].items
+  const [updated] = (h.updateMeal.mock.calls as unknown as [string, string, string, { items: MealItem[] }][])[0][3].items
   expect(updated.pantryId).toBe(pantryId)
   expect(updated.pantryAmount).toBe(pantryId && 150)
+  expect(updated.pantryFoodId).toBe(pantryId && 'saved')
 })
