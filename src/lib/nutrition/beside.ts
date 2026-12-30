@@ -1,6 +1,6 @@
 import { addDays, daysBetween } from '../dateKey'
 import { weekStart } from '../training/progress'
-import { exerciseHistory, metricsFor } from '../training/stats'
+import { estimatedMax, exerciseHistory, metricsFor, type SessionStats } from '../training/stats'
 import type { DateKey, Day, Goal, Weight, Workout } from '../../types/firestore'
 import { averageFood, type FoodAverage } from './food'
 import { mean, round1, weightsBetween } from './weight'
@@ -13,6 +13,7 @@ const PROTEIN_GAP_G = 10
 export type Week = {
   start: DateKey // Monday
   best: number
+  addedKg: number | null // where reps are counted, the weight added to your body
   food: FoodAverage
   bodyKg: number | null
 }
@@ -33,23 +34,30 @@ export function besideFood({ exerciseId, workouts, days, goals, weights, today }
   const metric = metricsFor(exerciseId, history).find((m) => m.points.length > 0)
   if (!metric) return null
 
-  const best = new Map<DateKey, number>()
-  for (const p of metric.points) {
-    const start = weekStart(p.date)
-    best.set(start, Math.max(best.get(start) ?? -Infinity, p.value))
+  // The charts skip sets over 12 reps, as the estimate gets rough. Here that
+  // would drop whole weeks of exercises meant for 12 to 15, so they count.
+  const byReps = metric.unit === 'reps'
+  const valueOf = (s: SessionStats) =>
+    byReps ? s.bestReps : Math.max(0, ...s.sets.map((set) => estimatedMax(set, Infinity) ?? 0))
+  const byWeek = new Map<DateKey, SessionStats[]>()
+  for (const s of history) {
+    if (valueOf(s) <= 0) continue
+    const start = weekStart(s.date)
+    byWeek.set(start, [...(byWeek.get(start) ?? []), s])
   }
-  const weeks = [...best].map(([start, value]): Week => {
+  const weeks = [...byWeek].map(([start, sessions]): Week => {
     const end = addDays(start, 6)
     const weighIns = weightsBetween(weights, start, end)
     return {
       start,
-      best: value,
+      best: round1(Math.max(...sessions.map(valueOf))),
+      addedKg: byReps ? Math.max(...sessions.map((s) => s.topKg)) : null,
       food: averageFood(days.filter((d) => d.date >= start && d.date <= end), goals, today),
       bodyKg: weighIns.length > 0 ? round1(mean(weighIns.map((w) => w.kg))) : null,
     }
   })
   return {
-    title: metric.title,
+    title: byReps ? metric.title : 'Estimated one-rep max',
     unit: metric.unit,
     weeks,
     leftOut: weeks.reduce((n, w) => n + w.food.leftOut, 0),
@@ -72,6 +80,8 @@ export function compareProtein(weeks: Week[], today: DateKey): Comparison {
   const usable = weeks.flatMap((w, i) => {
     const before = weeks[i - 1]
     if (!before || !hasEnoughFood(w) || w.food.protein === null || addDays(w.start, 7) > today) return []
+    // Fewer reps with more weight isn't a step back, so those can't be compared.
+    if (before.addedKg !== w.addedKg) return []
     const gap = daysBetween(before.start, w.start) / 7
     return gap > LONGEST_GAP_WEEKS ? [] : [{ protein: w.food.protein, change: (w.best - before.best) / gap }]
   })

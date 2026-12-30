@@ -79,7 +79,7 @@ export function FoodBeside({ exerciseId, workouts }: { exerciseId: string; worko
         <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setShown(shown + PAGE)}>Show more</button>
       )}
       <div className="muted" style={{ marginTop: 8, fontSize: 12, fontWeight: 500, lineHeight: 1.45 }}>
-        "Best" is your {beside.title.toLowerCase()}, without easy days. Food is the average of full days, beside the target
+        "Best" is your {beside.title.toLowerCase()}, without easy days{beside.unit === 'kg' ? ', and a rougher guess above 12 reps' : ''}. Food is the average of full days, beside the target
         you had then, and needs {MIN_DAYS_A_WEEK} in the week. Days with under {FULL_DAY_SHARE * 100}% of the target logged
         are left out as probably incomplete{beside.leftOut > 0 ? ` (${beside.leftOut} so far)` : ''}.
       </div>
@@ -98,6 +98,7 @@ function ComparisonText({ comparison: c, unit, title }: { comparison: Comparison
       <>
         {left} more {left === 1 ? 'week' : 'weeks'} needed to compare your protein with your progress. A finished week counts
         when you've done this exercise, also did it in the 3 weeks before, and logged {MIN_DAYS_A_WEEK} full days of food.
+        {unit === 'reps' && ' Weeks when you change the added weight are skipped.'}
       </>
     )
   }

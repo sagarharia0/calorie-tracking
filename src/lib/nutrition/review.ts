@@ -93,13 +93,15 @@ export function reviewGoal({ goals, weights, days, trainingDays, today }: {
 
   // Moving the target only helps if it's being followed.
   const off = food.kcal / food.kcalGoal - 1
+  const eaten = Math.round(food.kcal / 50) * 50
   if (losingFast) {
     if (off < -NEAR_TARGET) return result('eat-more')
-    if (off > NEAR_TARGET) return result('raise-from-eaten', Math.round(food.kcal / 50) * 50 + STEP_KCAL)
-    return result('raise', goal.kcal + STEP_KCAL)
+    // Stepping from whichever is higher, so it's always more than now.
+    return result(off > NEAR_TARGET ? 'raise-from-eaten' : 'raise', Math.max(goal.kcal, eaten) + STEP_KCAL)
   }
   if (off > NEAR_TARGET) return result('eat-less')
   if (off < -NEAR_TARGET) return result('check-log')
-  const next = Math.max(goal.kcal - STEP_KCAL, lowestKcal(trend.kg, trainingDays))
-  return next < goal.kcal ? result('lower', next) : result('at-lowest')
+  const now = Math.min(goal.kcal, eaten)
+  const next = Math.max(now - STEP_KCAL, lowestKcal(trend.kg, trainingDays))
+  return next < now ? result('lower', next) : result('at-lowest')
 }

@@ -121,6 +121,10 @@ describe('review', () => {
   it('never suggests eating less than now to someone losing fast', () => {
     expect(review(-1, 2600)).toMatchObject({ verdict: 'raise-from-eaten', target: { kcal: 2700 } })
   })
+  it('always moves from what was eaten, even just inside the target', () => {
+    expect(review(-1, 2305)).toMatchObject({ verdict: 'raise', target: { kcal: 2400 } })
+    expect(review(0.5, 2480, { goalKcal: 2600 })).toMatchObject({ verdict: 'lower', target: { kcal: 2400 } })
+  })
   it('never goes below a sensible amount', () => {
     const lowest = lowestKcal(75.5, 3)
     expect(review(0.5, lowest + 50, { goalKcal: lowest + 50 }).target?.kcal).toBe(lowest)
@@ -168,10 +172,29 @@ describe('beside an exercise', () => {
     ])
   })
 
+  const lift = (exerciseId: string, sets: [number, number][]) => {
+    const workouts = sets.map(([kg, reps], i) => ({
+      ...gym(addDays('2026-01-05', i * 7), kg), exercises: [{ exerciseId, name: '', sets: [{ kg, reps }] }],
+    }) as unknown as Workout).reverse()
+    const days = run('2026-01-05', sets.length * 7, (d, i) => day(d, 2200, Math.floor(i / 7) % 2 ? 150 : 100))
+    return besideFood({ exerciseId, workouts, days, goals: [goal('2026-01-01')], weights: [], today: '2027-01-01' })!
+  }
+  it('counts weeks where every set was over 12 reps', () => {
+    const b = lift('lateral-raise', [12, 13, 14, 15, 12, 13, 14, 15, 12].map((reps, i) => [i < 4 ? 8 : 10, reps]))
+    expect(b.weeks).toHaveLength(9)
+    expect(compareProtein(b.weeks, '2027-01-01').kind).toBe('compared')
+  })
+  it("doesn't count adding weight to a bodyweight exercise as a step back", () => {
+    const b = lift('pull-up', [[0, 8], [0, 9], [0, 10], [2.5, 5], [2.5, 6], [2.5, 7], [2.5, 8], [2.5, 9], [2.5, 10], [5, 5]])
+    expect(b.weeks[3]).toMatchObject({ best: 5, addedKg: 2.5 })
+    expect(compareProtein(b.weeks, '2027-01-01')).toEqual({ kind: 'more-weeks', have: 7 })
+  })
+
   const weeks = (proteins: number[], gain: (p: number) => number): Week[] => {
     let best = 60
     return [0, ...proteins].map((protein, i) => ({
       start: addDays('2026-01-05', i * 7),
+      addedKg: null,
       best: i === 0 ? best : (best += gain(protein)),
       bodyKg: null,
       food: { fullDays: 5, leftOut: 0, kcal: 2200, protein, kcalGoal: 2200, proteinGoal: 140 },
