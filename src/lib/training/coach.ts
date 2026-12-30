@@ -1,9 +1,9 @@
-import { addDays } from '../dateKey'
+import { addDays, todayKey } from '../dateKey'
 import type { DateKey, Workout, WorkoutSet } from '../../types/firestore'
 import { MUSCLES, fullWeeks, musclesFor, plannedMuscleSets, weeklyMuscleSets, type Muscle } from './muscles'
 import { EXERCISES, alternativesFor, getExercise, type Exercise, type SwapGroup } from './plan'
 import { WEEKLY_GOAL, isStrength, lastSetsFor, nextTarget, weekProgress, type Target } from './progress'
-import { compareSets, daysBetween, entriesFor, plateauFor, skipEasyDays, strength, topSets, type Entry, type Plateau, type Score } from './score'
+import { EXERCISE_BREAK_DAYS, GYM_BREAK_DAYS, compareSets, daysBetween, entriesFor, plateauFor, skipEasyDays, strength, topSets, type Entry, type Plateau, type Score } from './score'
 import { exerciseName } from './stats'
 
 const RECENT_DAYS = 28
@@ -126,7 +126,7 @@ function kgAfterPain(ex: Exercise, entries: Entry[], usual: WorkoutSet[] | null)
   return kg > 0 ? kg : ex.bodyweight ? 0 : null
 }
 
-export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[]): Target {
+export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[], today: DateKey = todayKey()): Target {
   const fill = (reps: number) => Array.from({ length: setCount }, () => reps)
   const usual = lastSetsFor(workouts, ex.id)
   const target = nextTarget(ex, setCount, usual)
@@ -146,6 +146,16 @@ export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[
     const guess = guessFromSimilar(ex, workouts)
     if (guess) {
       return { kg: guess.kg, reps: fill(ex.reps[0]), note: `A guess from your ${guess.from.toLowerCase()}. Change it if it feels wrong.` }
+    }
+  }
+  // After a break, earlier advice is out of date and nothing goes up.
+  const away = !!lastDone &&
+    (daysBetween(newest, today) >= GYM_BREAK_DAYS || daysBetween(lastDone.date, today) >= EXERCISE_BREAK_DAYS)
+  if (away && usual && target.kg !== null) {
+    return {
+      kg: Math.min(target.kg, topSets(ex.id, usual).load),
+      reps: fill(ex.reps[0]),
+      note: 'First time back after a break. Start here or lighter, then build up.',
     }
   }
   const advice = adviceFor(workouts, ex.id)

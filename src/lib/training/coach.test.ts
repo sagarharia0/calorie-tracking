@@ -4,10 +4,10 @@ import { checkNote } from '../../../functions/src/checkNote'
 import type { RepsLeft, StrengthWorkout, Workout, WorkoutExercise, WorkoutSet } from '../../types/firestore'
 import { addDays } from '../dateKey'
 import {
-  adviceFor, coachedTarget, consistency, factsFor, findingsFor, fourWeekProgress, guessFromSimilar, neglectedMuscles,
+  adviceFor, coachedTarget as targetOn, consistency, factsFor, findingsFor, fourWeekProgress, guessFromSimilar, neglectedMuscles,
 } from './coach'
 import { plannedMuscleSets, weeklyMuscleSets } from './muscles'
-import { PLAN, estimateMinutes, getExercise } from './plan'
+import { PLAN, estimateMinutes, getExercise, type Exercise } from './plan'
 import { compareSets, scoreWorkout } from './score'
 import { exerciseByName, newSession, swapExercise, toWorkout } from './session'
 
@@ -25,6 +25,8 @@ const bench = (n: number, s: WorkoutSet[], repsLeft?: RepsLeft, more: Partial<St
 // Written oldest first, as it happened, but used newest first.
 const history = (...ws: StrengthWorkout[]): Workout[] => ws.toReversed()
 const latestScore = (h: Workout[]) => scoreWorkout(h, h[0].id)
+// As if training again on the day of the last workout, unless told otherwise.
+const coachedTarget = (ex: Exercise, count: number, h: Workout[], today = h[0].date) => targetOn(ex, count, h, today)
 const pointsFor = (h: Workout[], key: string) => latestScore(h)?.parts.find((p) => p.key === key)?.points
 
 describe('comparing two sessions', () => {
@@ -147,6 +149,19 @@ describe('returning after a break', () => {
     const h = history(...before, bench(28, lighter, '1-2'), bench(35, sets(50, 9, 9, 9), '1-2'))
     expect(pointsFor(h, 'progress')).toBe(40)
     expect(adviceFor(h, 'bench-press')).toBeNull()
+  })
+  it('starts at the last weight, whatever was advised before', () => {
+    const press = getExercise('bench-press')!
+    const back = (h: Workout[], days: number) => coachedTarget(press, 3, h, addDays(h[0].date, days))
+    expect(back(flat('3-4'), 7).kg).toBe(62.5)
+    expect(back(flat('3-4'), 35)).toMatchObject({ kg: 60, reps: [6, 6, 6], note: expect.stringContaining('after a break') })
+    expect(back([bench(0, sets(60, 10, 10, 10))], 10).kg).toBe(60) // it would have gone up
+    const swapped = [21, 28, 35].map((n) => day(35 + n, [did('incline-db-press', sets(20, 8))])).toReversed()
+    expect(back([...swapped, ...flat('0', 6)], 2).note).not.toContain('Swap')
+  })
+  it('does not call a first proper session lighter', () => {
+    const h = history(bench(0, sets(30, 8), undefined, { easy: true }), bench(7, sets(60, 8, 8, 8), '1-2'))
+    expect(latestScore(h)!.notes).toEqual([])
   })
   it('leaves easy days unscored and out of the next target', () => {
     const h = history(...before, bench(10, sets(30, 8, 8, 8), '5+', { easy: true }))

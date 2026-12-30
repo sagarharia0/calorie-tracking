@@ -15,8 +15,8 @@ export type Entry = {
   afterBreak: boolean // first time back after a break from the gym or from this exercise
 }
 
-const GYM_BREAK_DAYS = 10
-const EXERCISE_BREAK_DAYS = 21
+export const GYM_BREAK_DAYS = 10
+export const EXERCISE_BREAK_DAYS = 21
 
 export const daysBetween = (from: DateKey, to: DateKey): number =>
   Math.round((parseKey(to).getTime() - parseKey(from).getTime()) / 86_400_000)
@@ -155,7 +155,7 @@ function judge(exerciseId: string, entries: Entry[], at: number): Verdict {
   const now = entries[at]
   const from = entries.slice(0, at).findLastIndex((e) => e.sets.length > 0 && !e.easy && !e.hurt)
   const between = entries.slice(from + 1, at)
-  if (from < 0) return between.length > 0 ? 'excused' : 'first'
+  if (from < 0) return 'first'
   const before = entries[from]
   const change = compareSets(exerciseId, before.sets, now.sets)
   if (change !== 'down') return change
