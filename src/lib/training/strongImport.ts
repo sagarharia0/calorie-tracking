@@ -184,6 +184,35 @@ const STRONG_NAMES: Record<string, string[]> = {
   'leg-press-calf-raise': ['Calf Press on Leg Press', 'Calf Press on Seated Leg Press'],
 }
 
+// Choices from the last import, kept on the phone so that adding newer workouts
+// later treats them the same way.
+const choicesKey = (uid: string) => `macro:strong-import:${uid}`
+
+export function rememberChoices(uid: string, choices: ImportChoices) {
+  const before = lastChoices(uid)
+  localStorage.setItem(choicesKey(uid), JSON.stringify({ ...choices, matches: { ...before?.matches, ...choices.matches } }))
+}
+
+function lastChoices(uid: string): ImportChoices | null {
+  try {
+    return JSON.parse(localStorage.getItem(choicesKey(uid)) ?? 'null') as ImportChoices | null
+  } catch {
+    return null
+  }
+}
+
+export function startingChoices(uid: string, parsed: StrongExport): ImportChoices {
+  const last = lastChoices(uid)
+  return {
+    unit: last?.unit ?? 'kg',
+    dumbbells: last?.dumbbells ?? 'each',
+    matches: Object.fromEntries(parsed.exercises.map(({ name }) => {
+      const before = last?.matches[name] // null means it was kept as its own
+      return [name, before === undefined ? matchExercise(name) : before]
+    })),
+  }
+}
+
 const byStrongName = new Map([
   ...EXERCISES.map((e) => [plain(e.name), e.id] as const),
   ...Object.entries(STRONG_NAMES).flatMap(([id, names]) => names.map((n) => [plain(n), id] as const)),

@@ -8,7 +8,7 @@ import { dateKey, formatYearDate } from '../lib/dateKey'
 import { deleteWorkouts, saveWorkouts } from '../lib/repo/workouts'
 import { EXERCISES, getExercise } from '../lib/training/plan'
 import {
-  NotStrongExport, isImported, matchExercise, parseStrong, toWorkouts,
+  NotStrongExport, isImported, parseStrong, rememberChoices, startingChoices, toWorkouts,
   type ImportChoices, type StrongExport, type Unit,
 } from '../lib/training/strongImport'
 
@@ -40,11 +40,7 @@ export default function ImportStrong() {
     try {
       const next = parseStrong(await file.text())
       setParsed(next)
-      setChoices({
-        matches: Object.fromEntries(next.exercises.map((e) => [e.name, matchExercise(e.name)])),
-        unit: 'kg',
-        dumbbells: 'each',
-      })
+      setChoices(startingChoices(user.uid, next))
     } catch (e) {
       setErr(e instanceof NotStrongExport
         ? "This doesn't look like a Strong export. In Strong, set the language to English, then export your data from its settings."
@@ -68,7 +64,10 @@ export default function ImportStrong() {
 
   const onImport = () =>
     run(
-      () => saveWorkouts(user.uid, fresh),
+      async () => {
+        await saveWorkouts(user.uid, fresh)
+        rememberChoices(user.uid, choices)
+      },
       `${count(fresh.length, 'workout')} imported.`,
       "Couldn't save the import. Try again: nothing will be added twice.",
     )
@@ -148,7 +147,7 @@ export default function ImportStrong() {
                   {hasDumbbells && (
                     <Choice<ImportChoices['dumbbells']>
                       title="When you used two dumbbells, you entered"
-                      help="This app stores the weight of one."
+                      help="Matched exercises are saved as the weight of one. Any kept under their own name stay as you entered them."
                       options={[['each', 'One dumbbell'], ['both', 'Both added up']]}
                       value={choices.dumbbells}
                       onPick={(dumbbells) => setChoices({ ...choices, dumbbells })}

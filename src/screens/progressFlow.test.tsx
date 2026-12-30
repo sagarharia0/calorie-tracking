@@ -69,13 +69,15 @@ it('imports, adds only new workouts next time, and can be undone', async () => {
   await screen.findByText('2 new workouts')
   expect(screen.getByLabelText('Match Bench Press (Barbell)')).toHaveProperty('value', 'bench-press')
   click('lb')
+  fireEvent.change(screen.getByLabelText('Match 50/50 Hold & Press'), { target: { value: 'incline-db-press' } })
+  click('Both added up')
   h.saveWorkouts.mockRejectedValueOnce(new Error('denied'))
   click('Import 2 workouts')
   await screen.findByRole('alert')
   click('Import 2 workouts')
   await screen.findByText('2 workouts imported.')
   expect([...h.stored.values()][0]).toMatchObject({
-    exercises: [{ exerciseId: 'bench-press', sets: [{ kg: 22.68, reps: 10 }] }, { exerciseId: 'custom:50/50 hold & press' }],
+    exercises: [{ exerciseId: 'bench-press', sets: [{ kg: 22.68, reps: 10 }] }, { exerciseId: 'incline-db-press', sets: [{ kg: 2.27, reps: 10 }] }],
   })
 
   choose(csv(['01', '03']))
@@ -87,6 +89,10 @@ it('imports, adds only new workouts next time, and can be undone', async () => {
   click('Import 1 workout')
   await screen.findByText('1 workout imported.')
   expect(h.stored.size).toBe(3)
+  // The unit, dumbbell and match choices carry over from the first import.
+  expect(h.stored.get('strong-20250105-100000')).toMatchObject({
+    exercises: [{ sets: [{ kg: 27.22, reps: 10 }] }, { exerciseId: 'incline-db-press', sets: [{ kg: 2.27, reps: 10 }] }],
+  })
 
   h.stored.set('own', { ...(h.stored.get('strong-20250101-100000') as object), id: 'own' })
   h.notify()
