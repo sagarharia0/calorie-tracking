@@ -35,6 +35,7 @@ type ItemDraft = {
   foodId?: string
   pantryId?: string
   pantryAmount?: number
+  pantryFoodId?: string // the food that came from stock, kept through a rename
   barcode?: string
   saveAsFood: boolean
 }
@@ -87,6 +88,7 @@ const itemToDraft = (it: MealItem): ItemDraft => ({
   foodId: it.foodId,
   pantryId: it.pantryId,
   pantryAmount: it.pantryAmount,
+  pantryFoodId: it.pantryId ? it.foodId : undefined,
   barcode: it.barcode,
   saveAsFood: false,
 })
@@ -192,7 +194,8 @@ export default function AddMeal() {
       f_g: String(p.f_g),
       barcode: f.barcode,
       foodId: f.id,
-      pantryId: undefined,
+      // Picking the same food again only recalculates it.
+      pantryId: f.id === current.pantryFoodId ? current.pantryId : undefined,
       saveAsFood: false,
     })
     setFocusIdx(null)
