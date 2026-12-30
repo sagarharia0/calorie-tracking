@@ -34,6 +34,7 @@ type ItemDraft = {
   f_g: string
   foodId?: string
   pantryId?: string
+  pantryAmount?: number
   barcode?: string
   saveAsFood: boolean
 }
@@ -85,6 +86,7 @@ const itemToDraft = (it: MealItem): ItemDraft => ({
   f_g: String(it.f_g),
   foodId: it.foodId,
   pantryId: it.pantryId,
+  pantryAmount: it.pantryAmount,
   barcode: it.barcode,
   saveAsFood: false,
 })
@@ -251,7 +253,13 @@ export default function AddMeal() {
           p_g: toInt(draft.p_g),
           f_g: toInt(draft.f_g),
           ...(draft.barcode ? { barcode: draft.barcode } : {}),
-          ...(draft.pantryId ? { pantryId: draft.pantryId } : {}),
+          // Servings can't be turned into grams, so the amount taken stays as it was.
+          ...(draft.pantryId
+            ? {
+                pantryId: draft.pantryId,
+                pantryAmount: draft.unit === 'serving' ? (draft.pantryAmount ?? 0) : Math.round(amt),
+              }
+            : {}),
         }
         if (draft.foodId) {
           itemsToWrite.push({ ...base, foodId: draft.foodId })

@@ -27,18 +27,21 @@ export function onReadState(listener: () => void) {
 export const readFailed = (error: string) => set({ ...idle, error })
 export const resetRead = () => set(idle)
 
-export function discardPhotos(): void {
-  void forgetPhotos(state.photos).catch(() => {})
+export async function discardPhotos(uid: string): Promise<void> {
+  const { photos } = state
   set(idle)
+  await forgetPhotos(photos).catch(() => {})
+  await readShared(uid) // another share may be waiting
 }
 
 // Reads anything shared that hasn't been read yet, including from a share that
-// was interrupted. False when there's nothing.
-export async function readShared(uid: string): Promise<boolean> {
+// was interrupted. False when there's nothing. `note` is a message about an
+// earlier photo, to show once this one is done.
+export async function readShared(uid: string, note: string | null = null): Promise<boolean> {
   if (state.reading || state.photos.length > 0) return true
   const photos = await nextShared().catch(() => [])
   if (photos.length === 0) return false
-  void readPhotos(uid, photos)
+  void readPhotos(uid, photos, note)
   return true
 }
 
@@ -53,26 +56,29 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : "Couldn't read that photo. Try again."
 }
 
-export async function readPhotos(uid: string, photos: Photo[]): Promise<void> {
+export async function readPhotos(
+  uid: string,
+  photos: Photo[],
+  note: string | null = null,
+): Promise<void> {
   if (state.reading || photos.length === 0) return
+  // Choosing another photo replaces one that failed, so don't read both later.
+  const replaced = state.photos.filter((p) => !photos.includes(p))
   set({ reading: true, error: null, photos: [] })
   try {
+    await forgetPhotos(replaced).catch(() => {})
     const library = await listFoods(uid).catch(() => [])
     const { products, date } = await readPurchase({
       images: await toJpegs(photos.map((p) => p.blob)),
       savedFoods: uniqueFoods(library).filter((f) => !isPerServing(f)).slice(0, 400).map((f) => f.name),
     })
-    if (products.length === 0) {
-      await forgetPhotos(photos).catch(() => {})
-      readFailed("Couldn't find any food in that. Try a clearer photo.")
-      return
-    }
-    const rows = await matchProducts(products, library, searchProducts)
     const today = todayKey()
-    addToDraft(uid, rows, date && date <= today && date >= addDays(today, -60) ? date : today)
+    const boughtOn = date && date <= today && date >= addDays(today, -60) ? date : today
+    addToDraft(uid, await matchProducts(products, boughtOn, library, searchProducts))
     await forgetPhotos(photos).catch(() => {})
-    set(idle)
-    void readShared(uid) // another share may be waiting
+    const next = products.length > 0 ? note : "Couldn't find any food in a photo. Try a clearer one."
+    set({ ...idle, error: next })
+    void readShared(uid, next) // another share may be waiting
   } catch (e) {
     set({ reading: false, error: message(e), photos })
   }

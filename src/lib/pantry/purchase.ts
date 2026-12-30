@@ -1,6 +1,7 @@
 import type { Timestamp } from 'firebase/firestore'
 import type { DateKey, Diet, Food, FoodPer100g, PantryItem } from '../../types/firestore'
 import type { ReadProduct } from '../cloud'
+import { todayKey } from '../dateKey'
 import { editDistance, findSavedFood, words } from '../foodLibrary'
 import type { OffHit } from '../openfoodfacts'
 
@@ -10,6 +11,8 @@ import type { OffHit } from '../openfoodfacts'
 export type Nutrition = Record<'kcal' | 'c_g' | 'p_g' | 'f_g', string>
 export type Row = {
   key: string
+  receipt: string // rows read together share this and the date
+  boughtOn: DateKey
   name: string
   packs: string
   size: string
@@ -27,7 +30,7 @@ export type Row = {
   estimate: Nutrition // to go back to when the match is wrong
   rejected?: string[] // saved foods marked as a wrong match
 }
-export type Draft = { boughtOn: DateKey; rows: Row[] }
+export type Draft = { rows: Row[] }
 
 const key = (uid: string) => `macro:purchase:${uid}`
 
@@ -53,16 +56,15 @@ export function saveDraft(uid: string, d: Draft): void {
   listeners.forEach((l) => l())
 }
 
-export function addToDraft(uid: string, rows: Row[], boughtOn: DateKey): void {
-  const d = loadDraft(uid)
-  saveDraft(uid, { boughtOn: d?.boughtOn ?? boughtOn, rows: [...(d?.rows ?? []), ...rows] })
+export function addToDraft(uid: string, rows: Row[]): void {
+  saveDraft(uid, { rows: [...(loadDraft(uid)?.rows ?? []), ...rows] })
 }
 
 // Takes out only these rows, so any that arrived meanwhile are kept.
 export function removeFromDraft(uid: string, rows: Row[]): void {
   const d = loadDraft(uid)
   const gone = new Set(rows.map((r) => r.key))
-  if (d) saveDraft(uid, { ...d, rows: d.rows.filter((r) => !gone.has(r.key)) })
+  if (d) saveDraft(uid, { rows: d.rows.filter((r) => !gone.has(r.key)) })
 }
 
 export const toText = (p: FoodPer100g): Nutrition => {
@@ -87,11 +89,13 @@ export function bestMatch(name: string, hits: OffHit[]): OffHit | undefined {
 
 async function toRow(
   p: ReadProduct,
+  receipt: Pick<Row, 'receipt' | 'boughtOn'>,
   library: Food[],
   search: (name: string) => Promise<OffHit[]>,
 ): Promise<Row> {
   const row: Row = {
     key: crypto.randomUUID(),
+    ...receipt,
     name: p.name,
     packs: String(p.packs),
     size: p.packSize > 0 ? String(p.packSize) : '',
@@ -127,13 +131,15 @@ async function toRow(
 // Saved foods first, then Open Food Facts, then Claude's estimate.
 export async function matchProducts(
   products: ReadProduct[],
+  boughtOn: DateKey,
   library: Food[],
   search: (name: string) => Promise<OffHit[]>,
 ): Promise<Row[]> {
   const rows: Row[] = []
+  const receipt = { receipt: crypto.randomUUID(), boughtOn }
   // A few at a time, to be polite to a free service.
   for (let i = 0; i < products.length; i += 4) {
-    rows.push(...(await Promise.all(products.slice(i, i + 4).map((p) => toRow(p, library, search)))))
+    rows.push(...(await Promise.all(products.slice(i, i + 4).map((p) => toRow(p, receipt, library, search)))))
   }
   return rows
 }
@@ -158,6 +164,8 @@ export function isComplete(row: Row): boolean {
   const n = row.nutrition
   return (
     row.name.trim() !== '' &&
+    row.boughtOn !== '' &&
+    row.boughtOn <= todayKey() &&
     Number(row.packs) > 0 &&
     boughtAmount(row) > 0 &&
     Object.values(n).every((v) => v.trim() !== '' && Number(v) >= 0)
@@ -174,7 +182,7 @@ export type PurchasePlan = {
 // where there is one, including one added by an earlier row. Items take their
 // row's key as id, so saving the same list again can't add them twice.
 export function planPurchase(
-  { rows, boughtOn }: Draft,
+  rows: Row[],
   library: Food[],
   newId: () => string,
   now: Timestamp,
@@ -227,7 +235,7 @@ export function planPurchase(
         unit: row.unit,
         ...(row.pricePence ? { pricePence: row.pricePence } : {}),
         suits: row.suits,
-        boughtOn,
+        boughtOn: row.boughtOn,
         addedAt: now,
       },
     })

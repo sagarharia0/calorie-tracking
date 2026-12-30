@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   library: [] as unknown[],
   saved: Promise.resolve(),
   notify: () => {},
+  forgotten: [] as unknown[],
   photos: [] as { blob: Blob }[],
   readPurchase: vi.fn(),
   addMeal: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock('../lib/cloud', () => ({ readPurchase: h.readPurchase }))
 vi.mock('../lib/openfoodfacts', () => ({ searchProducts: async () => [] }))
 vi.mock('../lib/pantry/photos', () => ({
   nextShared: async () => h.photos.slice(0, 1),
-  forgetPhotos: async (done: { blob: Blob }[]) => { h.photos = h.photos.filter((p) => !done.includes(p)) },
+  forgetPhotos: async (done: { blob: Blob }[]) => { h.forgotten.push(...done); h.photos = h.photos.filter((p) => !done.includes(p)) },
   toJpegs: async (p: Blob[]) => p.map(() => 'jpeg'),
 }))
 vi.mock('../lib/repo/foods', () => ({
@@ -46,6 +47,7 @@ vi.mock('../lib/repo/pantry', () => ({
   },
 }))
 
+import { addDays, todayKey } from '../lib/dateKey'
 import { resetRead } from '../lib/pantry/readPhotos'
 import { AppRoutes } from '../routes'
 
@@ -68,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.items = []
   h.photos = []
+  h.forgotten = []
   h.library = []
   h.saved = Promise.resolve()
   resetRead()
@@ -209,4 +212,45 @@ it('does not vouch for the diet of a renamed product', async () => {
   fireEvent.change(await screen.findByDisplayValue('Veggie Pie'), { target: { value: 'Pork Pie' } })
   click('Save 1 item')
   await waitFor(() => expect(h.items).toMatchObject([{ name: 'Pork Pie', suits: [] }]))
+})
+
+it('keeps a date for each receipt', async () => {
+  const day = (n: number) => addDays(todayKey(), -n)
+  h.readPurchase
+    .mockResolvedValueOnce({ products: [product], date: day(9) })
+    .mockResolvedValueOnce({ products: [{ ...product, name: 'Soup' }, { ...product, name: 'Rice' }], date: day(1) })
+  h.photos = [{ blob: new Blob(['x']) }, { blob: new Blob(['y']) }]
+  open('/whats-in/add?shared')
+  await screen.findByDisplayValue('Rice')
+  const dates = screen.getAllByLabelText('Bought on')
+  expect(dates).toHaveLength(2)
+  fireEvent.change(dates[1], { target: { value: day(2) } })
+  click('Save 3 items')
+  await waitFor(() => expect(h.items).toMatchObject([
+    { name: 'Veggie Pie', boughtOn: day(9) }, { name: 'Soup', boughtOn: day(2) }, { name: 'Rice', boughtOn: day(2) },
+  ]))
+})
+
+it('choosing a photo by hand replaces a shared one that failed', async () => {
+  h.readPurchase.mockRejectedValueOnce(new Error('No luck'))
+  const shared = { blob: new Blob(['x']) }
+  h.photos = [shared]
+  open('/whats-in/add?shared')
+  await screen.findByText('No luck')
+  fireEvent.change(screen.getByLabelText(/Choose photos/), { target: { files: [new File(['x'], 'x.png')] } })
+  await screen.findByDisplayValue('Veggie Pie')
+  expect(h.forgotten).toContain(shared)
+  expect(h.readPurchase).toHaveBeenCalledTimes(2)
+  expect(screen.getByRole('button', { name: 'Save 1 item' })).toBeTruthy()
+})
+
+it('moves on to the next share after one is discarded or has no food', async () => {
+  h.readPurchase.mockRejectedValueOnce(new Error('No luck')).mockResolvedValueOnce({ products: [] })
+  h.photos = ['x', 'y', 'z'].map((t) => ({ blob: new Blob([t]) }))
+  open('/whats-in/add?shared')
+  await screen.findByText('No luck')
+  click('Discard photo')
+  await screen.findByDisplayValue('Veggie Pie')
+  expect(screen.getByRole('alert').textContent).toContain("Couldn't find any food")
+  expect(h.photos).toEqual([])
 })

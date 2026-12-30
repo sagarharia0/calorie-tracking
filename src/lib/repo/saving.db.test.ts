@@ -113,7 +113,7 @@ it('saves a purchase, and keeps stock in step with meals, offline included', asy
       const stop = subscribeToPantry(uid, (i) => { resolve(i); queueMicrotask(() => stop()) }, reject)
     })
   const eat = (pantryId: string, amount: number) => ({
-    ...meal(amount), items: [{ name: 'Pie', pantryId, amount, unit: 'g' as const, kcal: amount, c_g: 1, p_g: 2, f_g: 3 }],
+    ...meal(amount), items: [{ name: 'Pie', pantryId, pantryAmount: amount, amount, unit: 'g' as const, kcal: amount, c_g: 1, p_g: 2, f_g: 3 }],
   })
   const day = '2026-01-03'
 

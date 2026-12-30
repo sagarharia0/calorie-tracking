@@ -78,7 +78,8 @@ export type AmountUnit = 'g' | 'ml' | 'serving'
 export type MealItem = {
   name: string
   foodId?: string
-  pantryId?: string // eaten from "What I have in"; its stock follows this item's amount
+  pantryId?: string // eaten from "What I have in"
+  pantryAmount?: number // whole g or ml taken from its stock
   barcode?: string
   amount: number
   unit: AmountUnit

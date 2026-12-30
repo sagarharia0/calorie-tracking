@@ -119,9 +119,12 @@ it('a first scan looks the product up and saves it once', async () => {
   expect(h.bumpFoodUse).not.toHaveBeenCalled()
 })
 
-it('renaming a meal item keeps its link to "What I have in"', async () => {
+it.each([
+  ['g', 150],
+  ['serving', 200], // can't be converted, so what was taken stays the same
+])('an edited item in %s takes %i from "What I have in"', async (unit, taken) => {
   h.library = []
-  const item = { name: 'Pye', pantryId: 'p1', amount: 200, unit: 'g', kcal: 200, c_g: 1, p_g: 1, f_g: 1 }
+  const item = { name: 'Pye', pantryId: 'p1', pantryAmount: 200, amount: 200, unit: 'g', kcal: 200, c_g: 1, p_g: 1, f_g: 1 }
   h.getMeal.mockResolvedValue({ id: 'm1', type: 'Lunch', time: Timestamp.fromMillis(1), ...item, items: [item] })
   render(
     <MemoryRouter initialEntries={['/day/2026-01-01/meal/m1/edit']}>
@@ -132,9 +135,11 @@ it('renaming a meal item keeps its link to "What I have in"', async () => {
     </MemoryRouter>,
   )
   fireEvent.change(await screen.findByDisplayValue('Pye'), { target: { value: 'Pie' } })
+  fireEvent.change(screen.getByPlaceholderText('150'), { target: { value: '150' } })
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: unit } })
   fireEvent.click(screen.getByRole('button', { name: 'Update' }))
   await screen.findByText('saved')
   expect(h.updateMeal).toHaveBeenCalledWith('u1', '2026-01-01', 'm1', expect.objectContaining({
-    items: [expect.objectContaining({ name: 'Pie', pantryId: 'p1', amount: 200 })],
+    items: [expect.objectContaining({ name: 'Pie', pantryId: 'p1', pantryAmount: taken })],
   }))
 })

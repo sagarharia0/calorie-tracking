@@ -40,7 +40,7 @@ export function mealFor(
     type,
     time,
     ...macros,
-    items: [{ name: item.name, foodId: item.foodId, pantryId: item.id, amount, unit: item.unit, ...macros }],
+    items: [{ name: item.name, foodId: item.foodId, pantryId: item.id, pantryAmount: amount, amount, unit: item.unit, ...macros }],
   }
 }
 
@@ -49,9 +49,9 @@ export function mealFor(
 export function stockChanges(before: MealItem[], after: MealItem[]): Map<string, number> {
   const changes = new Map<string, number>()
   const count = (items: MealItem[], sign: number) => {
-    for (const { pantryId, amount, unit } of items) {
-      if (!pantryId || unit === 'serving') continue
-      changes.set(pantryId, (changes.get(pantryId) ?? 0) + sign * Math.round(amount))
+    for (const { pantryId, pantryAmount = 0 } of items) {
+      if (!pantryId) continue
+      changes.set(pantryId, (changes.get(pantryId) ?? 0) + sign * pantryAmount)
     }
   }
   count(before, 1)

@@ -26,7 +26,7 @@ const item = (over: Partial<PantryItem> = {}): PantryItem => ({
 })
 let n = 0
 const plan = (rows: Row[], library: Food[] = []) =>
-  planPurchase({ rows, boughtOn: '2026-01-01' }, library, () => `new${++n}`, now)
+  planPurchase(rows, library, () => `new${++n}`, now)
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -50,6 +50,7 @@ describe('matching', () => {
     })
     const rows = await matchProducts(
       [product('Fage 0%', { savedName: 'Fage Yoghurt' }), product('Oat Bar'), product('Bean Soup'), product('Pie')],
+      '2026-01-01',
       library,
       search,
     )
@@ -85,7 +86,7 @@ describe('matching', () => {
 })
 
 describe('planning a purchase', () => {
-  const rowsFor = (...p: ReadProduct[]) => matchProducts(p, [], async () => [])
+  const rowsFor = (...p: ReadProduct[]) => matchProducts(p, '2026-01-01', [], async () => [])
 
   it('adds an estimated food once, however many rows use it', async () => {
     const { foods, items } = plan(await rowsFor(product('Pie', { pricePence: 350 }), product('pie')))
@@ -99,7 +100,7 @@ describe('planning a purchase', () => {
 
   it('reuses a saved food, and corrects it only when numbers were typed in', async () => {
     const library = [food('a', 'Pie', { estimated: true })]
-    const [row] = await matchProducts([product('Pie')], library, async () => [])
+    const [row] = await matchProducts([product('Pie')], '2026-01-01', library, async () => [])
     expect(plan([row], library)).toMatchObject({ foods: [], corrections: [], items: [{ item: { foodId: 'a', estimated: true } }] })
 
     const edited = { ...row, edited: true, nutrition: { ...row.nutrition, kcal: '300' } }
@@ -111,7 +112,7 @@ describe('planning a purchase', () => {
 
   it('leaves a rejected saved food alone, even with the same name', async () => {
     const library = [food('a', 'Pie')]
-    const [row] = await matchProducts([product('Pie')], library, async () => [])
+    const [row] = await matchProducts([product('Pie')], '2026-01-01', library, async () => [])
     const wrong: Row = { ...row, source: { kind: 'estimate' }, rejected: ['a'], edited: true }
     const p = plan([wrong, { ...wrong, key: 'second' }], library)
     expect(p.foods).toHaveLength(1)
@@ -128,7 +129,7 @@ describe('planning a purchase', () => {
   it('needs a name, a size and nutrition', async () => {
     const [row] = await rowsFor(product('Pie'))
     expect(isComplete(row)).toBe(true)
-    for (const patch of [{ name: ' ' }, { size: '' }, { packs: '0' }, { nutrition: { ...row.nutrition, kcal: '' } }]) {
+    for (const patch of [{ name: ' ' }, { boughtOn: '' }, { boughtOn: '2999-01-01' }, { size: '' }, { packs: '0' }, { nutrition: { ...row.nutrition, kcal: '' } }]) {
       expect(isComplete({ ...row, ...patch })).toBe(false)
     }
   })
@@ -146,7 +147,7 @@ describe('eating', () => {
     const corrected = food('f1', 'Pie', { per100g: { ...per100g, kcal: 200 } })
     expect(mealFor(item(), corrected, 150, 'Lunch', now).kcal).toBe(300)
     expect(mealFor(item(), undefined, 150, 'Lunch', now)).toMatchObject({
-      kcal: 150, items: [{ pantryId: 'i1', foodId: 'f1', amount: 150, unit: 'g', kcal: 150 }],
+      kcal: 150, items: [{ pantryId: 'i1', pantryAmount: 150, foodId: 'f1', amount: 150, unit: 'g', kcal: 150 }],
     })
   })
 
@@ -164,7 +165,7 @@ describe('eating', () => {
 
   it('works out stock changes from what a meal gained and lost', () => {
     const eaten = (pantryId: string | undefined, amount: number): MealItem => ({
-      name: 'x', ...(pantryId ? { pantryId } : {}), amount, unit: 'g', kcal: 1, c_g: 0, p_g: 0, f_g: 0,
+      name: 'x', ...(pantryId ? { pantryId, pantryAmount: amount } : {}), amount, unit: 'g', kcal: 1, c_g: 0, p_g: 0, f_g: 0,
     })
     expect([...stockChanges([], [eaten('a', 200), eaten(undefined, 50)])]).toEqual([['a', -200]])
     expect([...stockChanges([eaten('a', 200)], [eaten('a', 150)])]).toEqual([['a', 50]])

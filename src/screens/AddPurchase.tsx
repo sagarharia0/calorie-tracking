@@ -1,5 +1,5 @@
 import { Timestamp } from 'firebase/firestore'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
@@ -10,7 +10,7 @@ import { todayKey } from '../lib/dateKey'
 import type { Photo } from '../lib/pantry/photos'
 import {
   addToDraft, isComplete, planPurchase, removeFromDraft, saveDraft, savedFoodFor, toText,
-  type Draft, type Nutrition, type Row,
+  type Nutrition, type Row,
 } from '../lib/pantry/purchase'
 import { discardPhotos, readFailed, readPhotos, readShared, resetRead } from '../lib/pantry/readPhotos'
 import { listFoods, newFoodId } from '../lib/repo/foods'
@@ -44,41 +44,44 @@ export default function AddPurchase() {
     })
   }, [shared, uid, setParams])
 
-  const change = (patch: Partial<Draft>) => {
-    if (uid && draft) saveDraft(uid, { ...draft, ...patch })
+  const change = (next: Row[]) => {
+    if (uid) saveDraft(uid, { rows: next })
   }
   const updateRow = (key: string, patch: Partial<Row>) =>
-    change({ rows: rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) })
+    change(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
 
   const read = (chosen: Photo[]) => {
     setSaveError(null)
     if (uid) void readPhotos(uid, chosen)
   }
 
+  const discardFailed = () => {
+    if (uid) void discardPhotos(uid)
+  }
   const discard = () => {
     if (!window.confirm('Discard this list?')) return
-    change({ rows: [] })
-    discardPhotos()
+    change([])
+    discardFailed()
     setSaveError(null)
   }
 
   const rows = draft?.rows ?? []
-  const ready = rows.length > 0 && rows.every(isComplete) && !!draft?.boughtOn && draft.boughtOn <= todayKey()
+  const ready = rows.length > 0 && rows.every(isComplete)
 
   const onSave = async () => {
-    if (!uid || !draft || !ready || saving || reading) return
+    if (!uid || !ready || saving || reading) return
     setSaving(true)
     setSaveError(null)
     const library = foods ?? (await listFoods(uid).catch(() => []))
-    const write = savePurchase(uid, planPurchase(draft, library, () => newFoodId(uid), Timestamp.now()))
+    const write = savePurchase(uid, planPurchase(rows, library, () => newFoodId(uid), Timestamp.now()))
     // Already queued on this phone, so closing the app now can't save it twice.
-    removeFromDraft(uid, draft.rows)
+    removeFromDraft(uid, rows)
     try {
       await write
       resetRead()
       navigate('/whats-in', { replace: true })
     } catch {
-      addToDraft(uid, draft.rows, draft.boughtOn)
+      addToDraft(uid, rows)
       setSaveError("Couldn't save it. Try again.")
       setSaving(false)
     }
@@ -100,27 +103,29 @@ export default function AddPurchase() {
       </div>
 
       <div className="scroll col gap-10" style={{ flex: 1, padding: '8px 18px 24px' }}>
-        {rows.length > 0 && (
-          <label className="card col gap-6" style={{ padding: 14, flexShrink: 0 }}>
-            <span className="section-title">Bought on</span>
-            <input
-              className="input"
-              type="date"
-              max={todayKey()}
-              value={draft!.boughtOn}
-              onChange={(e) => change({ boughtOn: e.target.value })}
+        {rows.map((row, i) => (
+          <Fragment key={row.key}>
+            {row.receipt !== rows[i - 1]?.receipt && (
+              <label className="card col gap-6" style={{ padding: 14, flexShrink: 0 }}>
+                <span className="section-title">Bought on</span>
+                <input
+                  className="input"
+                  type="date"
+                  max={todayKey()}
+                  value={row.boughtOn}
+                  onChange={(e) =>
+                    change(rows.map((r) => (r.receipt === row.receipt ? { ...r, boughtOn: e.target.value } : r)))
+                  }
+                />
+              </label>
+            )}
+            <RowCard
+              row={row}
+              saved={savedFoodFor(row, foods ?? [])}
+              onChange={(patch) => updateRow(row.key, patch)}
+              onRemove={() => change(rows.filter((r) => r.key !== row.key))}
             />
-          </label>
-        )}
-
-        {rows.map((row) => (
-          <RowCard
-            key={row.key}
-            row={row}
-            saved={savedFoodFor(row, foods ?? [])}
-            onChange={(patch) => updateRow(row.key, patch)}
-            onRemove={() => change({ rows: rows.filter((r) => r.key !== row.key) })}
-          />
+          </Fragment>
         ))}
 
         {saving ? (
@@ -138,7 +143,7 @@ export default function AddPurchase() {
             {err && photos.length > 0 && (
               <div className="row gap-8" style={{ flexShrink: 0 }}>
                 <button className="btn" onClick={() => read(photos)}>Try again</button>
-                <button className="btn ghost" onClick={discardPhotos}>Discard photo</button>
+                <button className="btn ghost" onClick={discardFailed}>Discard photo</button>
               </div>
             )}
             {rows.length === 0 && (
@@ -168,7 +173,7 @@ export default function AddPurchase() {
           <>
             {!ready && (
               <div className="muted" style={{ fontSize: 12.5, fontWeight: 600, textAlign: 'center' }}>
-                Fill in any empty names, sizes or nutrition to save.
+                Fill in any empty dates, names, sizes or nutrition to save.
               </div>
             )}
             <button
