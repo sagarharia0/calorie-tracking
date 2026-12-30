@@ -24,8 +24,8 @@ export type PacerPosition = {
   fill: number
 }
 
-const BREATH_SEC = 2
-const BRACE_SEC = 1
+export const BREATH_SEC = 2
+export const BRACE_SEC = 1
 const COUNTDOWN_SEC = 5
 const BRACED_COUNTDOWN_SEC = 10 // time to lift the bar off the rack and step back
 
@@ -50,9 +50,15 @@ export function buildPhases(tempo: Tempo, cues: Cues, reps: number): Phase[] {
       ? { kind: 'turn', word: 'Hold', move: 'Stay tight', rep, sec: tempo.turnSec, from: full, to: full }
       : { kind: 'turn', word: 'Pause', move: 'Stay still', rep, sec: tempo.turnSec, from: full, to: full }
   }
-  const settle = (rep: number): Phase => {
-    const full = tempo.first === 'lower' ? 0 : 1
-    return { kind: 'settle', word: 'Reset', move: 'Breathe easy', rep, sec: tempo.settleSec, from: full, to: full }
+  // When the lift comes first, "Out" is next, so the reset ends with a breath in.
+  // A one-second reset is too short for that and just keeps the breath you have.
+  const settle = (rep: number): Phase[] => {
+    const sec = tempo.settleSec
+    const reset = { kind: 'settle', word: 'Reset', move: 'Breathe easy', rep } as const
+    if (tempo.first === 'lower' || tempo.brace) return [{ ...reset, sec, from: 0, to: 0 }]
+    if (sec < 2) return [{ ...reset, move: 'Stay still', sec, from: 1, to: 1 }]
+    const breath = sec < 4 ? 1 : BREATH_SEC
+    return [{ ...reset, sec: sec - breath, from: 1, to: 0 }, { ...breathe(rep), sec: breath }]
   }
 
   // Starting with the lift means breathing out first, so take a breath before it.
@@ -67,7 +73,7 @@ export function buildPhases(tempo: Tempo, cues: Cues, reps: number): Phase[] {
         : [lower(rep), turn(rep), lift(rep)]),
     )
     // Counted as the next rep, so the number changes while you get ready for it.
-    if (rep < reps) phases.push(settle(rep + 1))
+    if (rep < reps) phases.push(...settle(rep + 1))
   }
   return phases.filter((p) => p.sec > 0)
 }

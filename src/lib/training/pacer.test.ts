@@ -25,7 +25,7 @@ it('lowers first on presses, pausing halfway and resetting between reps', () => 
 
 it('lifts first on pulls, after a breath in', () => {
   expect(script('lat-pulldown', 2)).toBe(
-    '50 40 30 20 10 In1 In1 Out1 Pause1 In1 In1 In1 Reset2 Reset2 Out2 Pause2 In2 In2 In2',
+    '50 40 30 20 10 In1 In1 Out1 Pause1 In1 In1 In1 Reset2 In2 Out2 Pause2 In2 In2 In2',
   )
 })
 
@@ -54,6 +54,18 @@ it('keeps every movement cue short, and free of the breathing words', () => {
     expect(cue.length).toBeLessThanOrEqual(12)
     expect(cue).not.toMatch(/\b(in|out)\b/i)
   }
+})
+
+it('breathes in before every lift-first rep, within the reset time', () => {
+  const ex = getExercise('lat-pulldown')!
+  const between = (settleSec: number) =>
+    buildPhases({ ...tempoFor(ex), settleSec }, ex.cues, 2)
+      .slice(9, -3) // after the first rep, before the second
+      .map((p) => `${p.word}${p.sec} ${p.from}-${p.to}`)
+  expect(between(10)).toEqual(['Reset8 1-0', 'In2 0-1'])
+  expect(between(2)).toEqual(['Reset1 1-0', 'In1 0-1'])
+  expect(between(1)).toEqual(['Reset1 1-1'])
+  expect(between(0)).toEqual([])
 })
 
 it('leaves out pauses set to zero, and follows longer times', () => {

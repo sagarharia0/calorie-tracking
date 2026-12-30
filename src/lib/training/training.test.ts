@@ -23,6 +23,10 @@ describe('plan', () => {
   })
 })
 
+it('estimates session length from the pace of each exercise', () => {
+  expect(PLAN.map(estimateMinutes)).toEqual([53, 52, 58])
+})
+
 describe('nextTarget', () => {
   it('asks for a weight the first time', () =>
     expect(nextTarget(bench, 3, null)).toMatchObject({ kg: null, reps: [6, 6, 6] }))
