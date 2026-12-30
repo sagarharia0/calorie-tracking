@@ -1,4 +1,4 @@
-import type { PlanDayId, StrengthWorkout, Workout, WorkoutExercise } from '../../types/firestore'
+import type { PlanDayId, StrengthWorkout, Workout, WorkoutExercise, WorkoutSet } from '../../types/firestore'
 import { Timestamp } from 'firebase/firestore'
 import { dateKey } from '../dateKey'
 import { EXERCISES, getExercise, type PlanDay } from './plan'
@@ -47,13 +47,15 @@ export function buildExercise(id: string, setCount: number, history: Workout[]):
   }
 }
 
+export const customId = (name: string) => `custom:${name.trim().toLowerCase()}`
+
 // Anything typed by name: a catalogue exercise if it matches, else a custom one
 // prefilled from the last time it was logged.
 export function exerciseByName(rawName: string, history: Workout[]): SessionExercise {
   const name = rawName.trim()
   const known = EXERCISES.find((e) => e.name.toLowerCase() === name.toLowerCase())
   if (known) return buildExercise(known.id, 3, history)
-  const exerciseId = `custom:${name.toLowerCase()}`
+  const exerciseId = customId(name)
   const last = lastSetsFor(history, exerciseId)
   return {
     exerciseId,
@@ -73,6 +75,8 @@ export function newSession(id: string, day: PlanDay | null, history: Workout[]):
     exercises: day ? day.exercises.map((e) => buildExercise(e.id, e.sets, history)) : [],
   }
 }
+
+export const formatSet = ({ kg, reps }: WorkoutSet) => (kg > 0 ? `${kg} kg × ${reps}` : `${reps} reps`)
 
 export function canTick(exerciseId: string, set: SessionSet): boolean {
   const kg = Number(set.kg)

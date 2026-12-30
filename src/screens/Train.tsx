@@ -5,18 +5,21 @@ import { Screen } from '../components/ui/Screen'
 import { TabBar } from '../components/ui/TabBar'
 import { useAuth } from '../contexts/AuthContext'
 import { useWorkouts } from '../hooks/useWorkouts'
-import { formatShortDate, todayKey } from '../lib/dateKey'
+import { formatPastDate, todayKey } from '../lib/dateKey'
 import { deleteWorkout, newWorkoutId } from '../lib/repo/workouts'
 import { PLAN, estimateMinutes, getExercise, type PlanDay } from '../lib/training/plan'
 import { WEEKLY_GOAL, nextPlanDay, weekProgress } from '../lib/training/progress'
-import { loadSession, newSession, saveSession } from '../lib/training/session'
+import { formatSet, loadSession, newSession, saveSession } from '../lib/training/session'
 import type { PlanDayId, Workout } from '../types/firestore'
+
+const HISTORY_PAGE = 20
 
 export default function Train() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { workouts, error } = useWorkouts()
   const [picked, setPicked] = useState<PlanDayId | null>(null)
+  const [shown, setShown] = useState(HISTORY_PAGE)
   if (!user) return null
 
   const history = workouts ?? []
@@ -110,9 +113,12 @@ export default function Train() {
 
         <div className="section-title" style={{ margin: '0 4px 8px' }}>History</div>
         <div className="col gap-8">
-          {history.map((w) => (
+          {history.slice(0, shown).map((w) => (
             <HistoryRow key={w.id} w={w} uid={user.uid} />
           ))}
+          {shown < history.length && (
+            <button className="btn ghost" onClick={() => setShown(shown + HISTORY_PAGE)}>Show more</button>
+          )}
           {workouts?.length === 0 && (
             <div className="card muted" style={{ fontSize: 13, fontWeight: 600 }}>
               Finished workouts and cardio will show here.
@@ -157,15 +163,14 @@ function WeekCard({ workouts }: { workouts: Workout[] }) {
 }
 
 function HistoryRow({ w, uid }: { w: Workout; uid: string }) {
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState(false)
-  const minutes =
-    w.kind === 'cardio'
-      ? w.minutes
-      : Math.max(1, Math.round((w.finishedAt.toMillis() - w.startedAt.toMillis()) / 60000))
+  const ms = w.kind === 'cardio' ? w.minutes * 60000 : w.finishedAt.toMillis() - w.startedAt.toMillis()
+  const minutes = ms > 0 ? Math.max(1, Math.round(ms / 60000)) : 0 // 0 when unknown
 
   const onDelete = async () => {
-    if (!window.confirm(`Delete ${w.name} from ${formatShortDate(w.date)}?`)) return
+    if (!window.confirm(`Delete ${w.name} from ${formatPastDate(w.date)}?`)) return
     setFailed(false)
     try {
       await deleteWorkout(uid, w.id)
@@ -187,22 +192,32 @@ function HistoryRow({ w, uid }: { w: Workout; uid: string }) {
       >
         <span className="col">
           <span style={{ fontWeight: 700, fontSize: 14 }}>{w.name}</span>
-          <span className="muted" style={{ fontSize: 12, fontWeight: 600 }}>{formatShortDate(w.date)}</span>
+          <span className="muted" style={{ fontSize: 12, fontWeight: 600 }}>{formatPastDate(w.date)}</span>
         </span>
         <span className="muted tnum" style={{ fontSize: 12.5, fontWeight: 600 }}>
-          {minutes} min{w.kind === 'cardio' && w.distanceKm ? ` · ${w.distanceKm} km` : ''}
+          {minutes > 0 && `${minutes} min`}{w.kind === 'cardio' && w.distanceKm ? ` · ${w.distanceKm} km` : ''}
         </span>
       </button>
       {open && (
         <div className="col gap-8" style={{ padding: '0 14px 14px' }}>
           {w.kind === 'strength' &&
             w.exercises.map((e, i) => (
-              <div key={i} style={{ fontSize: 13 }}>
-                <div style={{ fontWeight: 700 }}>{e.name}</div>
-                <div className="muted tnum" style={{ fontWeight: 600 }}>
-                  {e.sets.map((s) => (s.kg > 0 ? `${s.kg} kg × ${s.reps}` : `${s.reps} reps`)).join(', ')}
-                </div>
-              </div>
+              <button
+                key={i}
+                aria-label={`${e.name} progress`}
+                className="row spread gap-8"
+                onClick={() => navigate(`/train/exercise?id=${encodeURIComponent(e.exerciseId)}`)}
+                style={{
+                  width: '100%', minHeight: 44, padding: 0, border: 0, background: 'transparent',
+                  font: 'inherit', fontSize: 13, color: 'inherit', textAlign: 'left', cursor: 'pointer',
+                }}
+              >
+                <span>
+                  <span style={{ display: 'block', fontWeight: 700 }}>{e.name}</span>
+                  <span className="muted tnum" style={{ fontWeight: 600 }}>{e.sets.map(formatSet).join(', ')}</span>
+                </span>
+                <Icon name="forward" size={16} color="var(--ink-3)" />
+              </button>
             ))}
           {failed && <div role="alert" style={{ color: 'var(--danger)', fontWeight: 600 }}>Couldn't delete it. Try again.</div>}
           <button

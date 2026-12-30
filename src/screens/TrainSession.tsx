@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Pacer } from '../components/training/Pacer'
 import { RestBreathing } from '../components/training/RestBreathing'
+import { ProgressSheet } from '../components/training/ProgressSheet'
 import { TechniqueSheet } from '../components/training/TechniqueSheet'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
@@ -11,6 +12,7 @@ import { useWakeLock } from '../hooks/useWakeLock'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { saveWorkout } from '../lib/repo/workouts'
 import { EXERCISES, alternativesFor, getExercise } from '../lib/training/plan'
+import { lastSetsFor } from '../lib/training/progress'
 import {
   buildExercise, canTick, clearSession, exerciseByName, loadSession, saveSession, toWorkout,
   type Session, type SessionExercise, type SessionSet,
@@ -70,6 +72,9 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
   const guideId = (location.state as { technique?: string } | null)?.technique
   const guideExercise = guideId === undefined ? undefined : getExercise(guideId)
   const guide = guideId === undefined ? undefined : getTechnique(guideId)
+
+  // So do the progress charts, which keeps the rest timer running.
+  const progressId = (location.state as { progress?: string } | null)?.progress
 
   const all = session.exercises.flatMap((e) => e.sets)
   const doneCount = all.filter((s) => s.done).length
@@ -137,6 +142,11 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
               onTick={(setIdx) => onTick(i, setIdx)}
               onPace={() => navigate('/train/session', { state: { pacing: i } })}
               onGuide={() => navigate('/train/session', { state: { technique: ex.exerciseId } })}
+              onProgress={
+                lastSetsFor(history, ex.exerciseId)
+                  ? () => navigate('/train/session', { state: { progress: ex.exerciseId } })
+                  : undefined
+              }
               onSwap={(id) => setExercise(i, buildExercise(id, ex.sets.length, history))}
               onRemove={() =>
                 setSession((s) => ({ ...s, exercises: s.exercises.filter((_, j) => j !== i) }))
@@ -185,6 +195,10 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
       {guideExercise && guide && (
         <TechniqueSheet exercise={guideExercise} technique={guide} onClose={() => navigate(-1)} />
       )}
+
+      {progressId !== undefined && (
+        <ProgressSheet exerciseId={progressId} workouts={history} onClose={() => navigate(-1)} />
+      )}
     </Screen>
   )
 }
@@ -197,13 +211,14 @@ function nextSetToPace(ex: SessionExercise): number {
 }
 
 function ExerciseCard({
-  ex, onChange, onTick, onPace, onGuide, onSwap, onRemove,
+  ex, onChange, onTick, onPace, onGuide, onProgress, onSwap, onRemove,
 }: {
   ex: SessionExercise
   onChange: (next: SessionExercise) => void
   onTick: (setIdx: number) => void
   onPace: () => void
   onGuide: () => void
+  onProgress?: () => void // absent until it's been logged once
   onSwap: (id: string) => void
   onRemove: () => void
 }) {
@@ -274,8 +289,20 @@ function ExerciseCard({
           <span style={{ flexShrink: 0, fontSize: 12.5, fontWeight: 700, color: 'var(--accent)' }}>See how</span>
         </button>
       )}
-      {ex.note && (
-        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent)', marginTop: 6 }}>{ex.note}</div>
+      {(ex.note || onProgress) && (
+        <div className="row spread gap-8" style={{ marginTop: 6 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent)' }}>{ex.note}</div>
+          {onProgress && (
+            <button
+              className="pill"
+              aria-label={`${ex.name} progress`}
+              onClick={onProgress}
+              style={{ border: 0, height: 44, flexShrink: 0, cursor: 'pointer' }}
+            >
+              <Icon name="trend-up" size={14} /> Progress
+            </button>
+          )}
+        </div>
       )}
 
       <div className="col gap-8" style={{ marginTop: 12 }}>

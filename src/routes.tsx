@@ -14,6 +14,8 @@ import GoodFoods from './screens/GoodFoods'
 import Train from './screens/Train'
 import TrainSession from './screens/TrainSession'
 import TrainCardio from './screens/TrainCardio'
+import TrainExercise from './screens/TrainExercise'
+import ImportStrong from './screens/ImportStrong'
 import { Screen } from './components/ui/Screen'
 import { signOutUser } from './lib/auth'
 import { useAuth } from './contexts/AuthContext'
@@ -64,6 +66,8 @@ export function AppRoutes() {
       <Route path="/train" element={<Train />} />
       <Route path="/train/session" element={<TrainSession />} />
       <Route path="/train/cardio" element={<TrainCardio />} />
+      <Route path="/train/exercise" element={<TrainExercise />} />
+      <Route path="/settings/import" element={<ImportStrong />} />
       <Route path="/sign-out" element={<SignOut />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
