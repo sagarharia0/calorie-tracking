@@ -8,15 +8,19 @@ export const WEEKLY_GOAL = { gym: 3, cardio: 1 }
 
 // All helpers take workouts newest first, as subscribeToWorkouts returns them.
 
-const isStrength = (w: Workout): w is StrengthWorkout => w.kind === 'strength'
+export const isStrength = (w: Workout): w is StrengthWorkout => w.kind === 'strength'
 
+// Easy days don't set the next target, unless there's nothing else to go on.
 export function lastSetsFor(workouts: Workout[], exerciseId: string): WorkoutSet[] | null {
+  let fromEasyDay: WorkoutSet[] | null = null
   for (const w of workouts) {
     if (!isStrength(w)) continue
     const sets = w.exercises.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets)
-    if (sets.length > 0) return sets
+    if (sets.length === 0) continue
+    if (!w.easy) return sets
+    fromEasyDay ??= sets
   }
-  return null
+  return fromEasyDay
 }
 
 export type Target = { kg: number | null; reps: number[]; note: string }

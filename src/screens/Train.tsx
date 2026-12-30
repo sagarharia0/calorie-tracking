@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { CoachCard } from '../components/training/CoachCard'
+import { ScoreBreakdown } from '../components/training/ScoreBreakdown'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { TabBar } from '../components/ui/TabBar'
@@ -9,6 +11,7 @@ import { formatPastDate, todayKey } from '../lib/dateKey'
 import { deleteWorkout, newWorkoutId } from '../lib/repo/workouts'
 import { PLAN, estimateMinutes, getExercise, type PlanDay } from '../lib/training/plan'
 import { WEEKLY_GOAL, nextPlanDay, weekProgress } from '../lib/training/progress'
+import { scoreWorkout } from '../lib/training/score'
 import { formatSet, loadSession, newSession, saveSession } from '../lib/training/session'
 import type { PlanDayId, Workout } from '../types/firestore'
 
@@ -102,6 +105,8 @@ export default function Train() {
           </div>
         )}
 
+        <CoachCard uid={user.uid} workouts={history} />
+
         <div className="row gap-10" style={{ marginBottom: 20 }}>
           <button className="btn ghost" onClick={() => navigate('/train/cardio')}>Log cardio</button>
           {!inProgress && (
@@ -114,7 +119,7 @@ export default function Train() {
         <div className="section-title" style={{ margin: '0 4px 8px' }}>History</div>
         <div className="col gap-8">
           {history.slice(0, shown).map((w) => (
-            <HistoryRow key={w.id} w={w} uid={user.uid} />
+            <HistoryRow key={w.id} w={w} uid={user.uid} workouts={history} />
           ))}
           {shown < history.length && (
             <button className="btn ghost" onClick={() => setShown(shown + HISTORY_PAGE)}>Show more</button>
@@ -162,10 +167,11 @@ function WeekCard({ workouts }: { workouts: Workout[] }) {
   )
 }
 
-function HistoryRow({ w, uid }: { w: Workout; uid: string }) {
+function HistoryRow({ w, uid, workouts }: { w: Workout; uid: string; workouts: Workout[] }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState(false)
+  const score = useMemo(() => scoreWorkout(workouts, w.id), [workouts, w.id])
   const ms = w.kind === 'cardio' ? w.minutes * 60000 : w.finishedAt.toMillis() - w.startedAt.toMillis()
   const minutes = ms > 0 ? Math.max(1, Math.round(ms / 60000)) : 0 // 0 when unknown
 
@@ -196,10 +202,13 @@ function HistoryRow({ w, uid }: { w: Workout; uid: string }) {
         </span>
         <span className="muted tnum" style={{ fontSize: 12.5, fontWeight: 600 }}>
           {minutes > 0 && `${minutes} min`}{w.kind === 'cardio' && w.distanceKm ? ` · ${w.distanceKm} km` : ''}
+          {score && <span style={{ color: 'var(--ink)', fontWeight: 800 }}>{minutes > 0 && ' · '}{score.total}/100</span>}
+          {w.kind === 'strength' && w.easy && `${minutes > 0 ? ' · ' : ''}Easy day`}
         </span>
       </button>
       {open && (
         <div className="col gap-8" style={{ padding: '0 14px 14px' }}>
+          {score && <div style={{ paddingBottom: 6 }}><ScoreBreakdown score={score} /></div>}
           {w.kind === 'strength' &&
             w.exercises.map((e, i) => (
               <button
@@ -214,7 +223,7 @@ function HistoryRow({ w, uid }: { w: Workout; uid: string }) {
               >
                 <span>
                   <span style={{ display: 'block', fontWeight: 700 }}>{e.name}</span>
-                  <span className="muted tnum" style={{ fontWeight: 600 }}>{e.sets.map(formatSet).join(', ')}</span>
+                  <span className="muted tnum" style={{ fontWeight: 600 }}>{[...e.sets.map(formatSet), ...(e.hurt ? ['stopped, it hurt'] : [])].join(', ')}</span>
                 </span>
                 <Icon name="forward" size={16} color="var(--ink-3)" />
               </button>

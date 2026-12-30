@@ -15,6 +15,7 @@ A personal calorie & macro tracker built as a Progressive Web App. Targets Andro
 - **Insights** — day-level pass/fail metrics ("X/7 days within kcal limit", "X/7 hit macro target") instead of weekly averages. Includes by-label averages, streak, alcohol units (NHS 14-units guidance), and AI-generated "What's working" + "Biggest swap opportunity" cards.
 - **What I have in** — share a receipt, basket or order screenshot to the app, check what Claude read, then log what you eat with one tap. Leftovers are tracked, older food is suggested first, and the photo isn't kept.
 - **Workouts** — a 3-day plan under an hour, targets that go up as you hit them, a rest timer, a full-screen breathing pacer, swaps for busy equipment, and cardio counted towards a weekly goal. Progress charts for every exercise, and an importer for Strong exports.
+- **Workout score and coaching** — every workout scored out of 100 for progress, sets and effort, with the reasons shown. Spots coasting, stalls and skipped muscles, and suggests one next step. Easy days, comebacks and stopping for pain are never marked down. Claude only words the result.
 - **Technique guides** — start and halfway pictures, short cues and common mistakes for each plan exercise, available offline. Picture sources are in [docs/image-credits.md](docs/image-credits.md).
 - **Alcohol tracking** — UK units, conditional surfacing only when you've actually logged any.
 - **Offline-capable** — Firestore persistent cache + service worker shell. The app loads even on a flaky connection; LLM calls require network.
@@ -141,6 +142,8 @@ gcloud run services add-iam-policy-binding insightsummary \
   --region=europe-west2 --member=allUsers --role=roles/run.invoker
 gcloud run services add-iam-policy-binding readpurchase \
   --region=europe-west2 --member=allUsers --role=roles/run.invoker
+gcloud run services add-iam-policy-binding coachnote \
+  --region=europe-west2 --member=allUsers --role=roles/run.invoker
 
 # Deploy hosting (auto-builds first via predeploy hook)
 firebase deploy --only hosting
@@ -182,6 +185,7 @@ functions/
     suggestFoods.ts     suggestFoods callable (good-foods AI)
     insightSummary.ts   insightSummary callable (week narrative)
     readPurchase.ts     readPurchase callable (products from a photo)
+    coachNote.ts        coachNote callable (words the workout score)
     index.ts            Re-exports
 
 firestore.rules         User-scoped read/write rules

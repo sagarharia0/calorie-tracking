@@ -181,3 +181,13 @@ export async function insightSummary(input: InsightSummaryInput): Promise<Insigh
   const res = await insightSummaryCallable(input)
   return res.data
 }
+
+// ─── coachNote ─────────────────────────────────────────────────
+// Mirrored from functions/src/coachNote.ts.
+
+const coachNoteCallable = httpsCallable<{ facts: string[] }, { note: string }>(functions, 'coachNote')
+
+export async function coachNote(facts: string[]): Promise<string> {
+  const res = await coachNoteCallable({ facts })
+  return res.data.note
+}

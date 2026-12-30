@@ -14,11 +14,11 @@ import { saveWorkout } from '../lib/repo/workouts'
 import { EXERCISES, alternativesFor, getExercise } from '../lib/training/plan'
 import { lastSetsFor } from '../lib/training/progress'
 import {
-  buildExercise, canTick, clearSession, exerciseByName, loadSession, saveSession, toWorkout,
+  allDone, canFinish, canTick, clearSession, exerciseByName, loadSession, saveSession, swapExercise, toWorkout,
   type Session, type SessionExercise, type SessionSet,
 } from '../lib/training/session'
 import { cueForSet, getTechnique } from '../lib/training/technique'
-import type { Workout } from '../types/firestore'
+import type { RepsLeft, Workout } from '../types/firestore'
 
 const DEFAULT_REST = 90
 
@@ -76,7 +76,8 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
   // So do the progress charts, which keeps the rest timer running.
   const progressId = (location.state as { progress?: string } | null)?.progress
 
-  const all = session.exercises.flatMap((e) => e.sets)
+  // Sets dropped because it hurt aren't left to do.
+  const all = session.exercises.flatMap((e) => (e.hurt ? e.sets.filter((s) => s.done) : e.sets))
   const doneCount = all.filter((s) => s.done).length
 
   const leave = () => {
@@ -118,11 +119,11 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
         </div>
         <button
           className="pill"
-          disabled={doneCount === 0 || saving}
+          disabled={!canFinish(session) || saving}
           onClick={onFinish}
           style={{
             border: 0, height: 40, background: 'transparent', fontWeight: 700, cursor: 'pointer',
-            color: doneCount > 0 && !saving ? 'var(--accent)' : 'var(--ink-4)',
+            color: canFinish(session) && !saving ? 'var(--accent)' : 'var(--ink-4)',
           }}
         >
           {saving ? 'Saving…' : 'Finish'}
@@ -132,6 +133,22 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
       <div className="scroll" style={{ flex: 1, padding: '8px 18px 24px' }}>
         {err && (
           <div className="card chip-fat" role="alert" style={{ marginBottom: 14, padding: 12, fontWeight: 600 }}>{err}</div>
+        )}
+        <button
+          className="pill"
+          aria-pressed={!!session.easy}
+          onClick={() => setSession((s) => ({ ...s, easy: !s.easy }))}
+          style={{
+            border: 0, height: 44, padding: '0 16px', marginBottom: session.easy ? 6 : 14, cursor: 'pointer',
+            ...(session.easy ? { background: 'var(--ink)', color: '#fff' } : {}),
+          }}
+        >
+          Taking it easy today
+        </button>
+        {session.easy && (
+          <div className="muted" style={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.4, margin: '0 4px 14px' }}>
+            Go as light as you like. Today won't be scored or change your targets.
+          </div>
         )}
         <div className="col gap-14">
           {session.exercises.map((ex, i) => (
@@ -147,7 +164,11 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
                   ? () => navigate('/train/session', { state: { progress: ex.exerciseId } })
                   : undefined
               }
-              onSwap={(id) => setExercise(i, buildExercise(id, ex.sets.length, history))}
+              onSwap={(id) =>
+                setSession((s) => ({
+                  ...s, exercises: s.exercises.flatMap((e, j) => (j === i ? swapExercise(e, id, history) : [e])),
+                }))
+              }
               onRemove={() =>
                 setSession((s) => ({ ...s, exercises: s.exercises.filter((_, j) => j !== i) }))
               }
@@ -246,7 +267,7 @@ function ExerciseCard({
     <section className="card" aria-label={ex.name} style={{ padding: 14 }}>
       <div className="row spread gap-8" style={{ marginBottom: 4 }}>
         <div style={{ fontSize: 16, fontWeight: 800 }}>{ex.name}</div>
-        {untouched && (
+        {(untouched || (ex.hurt && !allDone(ex))) && (
           <div className="row gap-6">
             {alternatives.length > 0 && (
               <select
@@ -262,14 +283,16 @@ function ExerciseCard({
                 ))}
               </select>
             )}
-            <button
-              className="pill"
-              aria-label={`Remove ${ex.name}`}
-              onClick={onRemove}
-              style={{ border: 0, height: 36, cursor: 'pointer' }}
-            >
-              <Icon name="trash" size={14} />
-            </button>
+            {!ex.hurt && (
+              <button
+                className="pill"
+                aria-label={`Remove ${ex.name}`}
+                onClick={onRemove}
+                style={{ border: 0, height: 36, cursor: 'pointer' }}
+              >
+                <Icon name="trash" size={14} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -353,11 +376,25 @@ function ExerciseCard({
         ))}
       </div>
 
-      <div className="row gap-8" style={{ marginTop: 10 }}>
+      {allDone(ex) && !ex.hurt && (
+        <EffortQuestion
+          name={ex.name}
+          value={ex.repsLeft}
+          onAnswer={(repsLeft) => onChange({ ...ex, repsLeft })}
+        />
+      )}
+
+      {ex.hurt && (
+        <div style={{ marginTop: 12, padding: 12, borderRadius: 14, background: 'var(--surface-2)', fontSize: 13, fontWeight: 600, lineHeight: 1.45 }}>
+          Stop here and move on, or swap it. This one won't count against you.
+        </div>
+      )}
+
+      <div className="row gap-8" style={{ marginTop: 10, flexWrap: 'wrap' }}>
         <button
           className="pill"
           style={{ border: 0, height: 36, cursor: 'pointer' }}
-          onClick={() => onChange({ ...ex, sets: [...ex.sets, { kg: last.kg, reps: last.reps, done: false }] })}
+          onClick={() => onChange({ ...ex, repsLeft: undefined, sets: [...ex.sets, { kg: last.kg, reps: last.reps, done: false }] })}
         >
           <Icon name="plus" size={13} /> Set
         </button>
@@ -370,7 +407,19 @@ function ExerciseCard({
             <Icon name="minus" size={13} /> Set
           </button>
         )}
-        {info && nextSetToPace(ex) >= 0 && (
+        <button
+          className="pill"
+          aria-label={`${ex.name} hurts`}
+          aria-pressed={!!ex.hurt}
+          style={{
+            border: 0, height: 44, padding: '0 14px', cursor: 'pointer',
+            ...(ex.hurt ? { background: 'var(--ink)', color: '#fff' } : {}),
+          }}
+          onClick={() => onChange({ ...ex, hurt: !ex.hurt })}
+        >
+          It hurts
+        </button>
+        {info && !ex.hurt && nextSetToPace(ex) >= 0 && (
           <button
             className="pill"
             aria-label={`Pace ${ex.name}`}
@@ -385,6 +434,43 @@ function ExerciseCard({
         )}
       </div>
     </section>
+  )
+}
+
+const EFFORT: { value: RepsLeft; label: string }[] = [
+  { value: '0', label: '0' },
+  { value: '1-2', label: '1–2' },
+  { value: '3-4', label: '3–4' },
+  { value: '5+', label: '5+' },
+]
+
+// Optional. Tapping the answer again takes it back.
+function EffortQuestion({ name, value, onAnswer }: {
+  name: string
+  value?: RepsLeft
+  onAnswer: (value?: RepsLeft) => void
+}) {
+  return (
+    <div role="group" aria-label={`${name}: how many more could you have done?`} style={{ marginTop: 14 }}>
+      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>How many more could you have done?</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+        {EFFORT.map((e) => (
+          <button
+            key={e.value}
+            className="tnum"
+            aria-pressed={value === e.value}
+            onClick={() => onAnswer(value === e.value ? undefined : e.value)}
+            style={{
+              height: 48, border: 0, borderRadius: 14, font: 'inherit', fontSize: 15, fontWeight: 700, cursor: 'pointer',
+              background: value === e.value ? 'var(--accent)' : 'var(--surface-3)',
+              color: value === e.value ? '#fff' : 'var(--ink)',
+            }}
+          >
+            {e.label}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 
