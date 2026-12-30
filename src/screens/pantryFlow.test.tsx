@@ -9,6 +9,8 @@ import type { PurchasePlan } from '../lib/pantry/purchase'
 const h = vi.hoisted(() => ({
   user: { uid: 'u1' },
   items: [] as unknown[],
+  library: [] as unknown[],
+  saved: Promise.resolve(),
   notify: () => {},
   photos: [] as Blob[],
   readPurchase: vi.fn(),
@@ -26,13 +28,14 @@ vi.mock('../lib/pantry/photos', () => ({
 vi.mock('../lib/repo/foods', () => ({
   bumpFoodUse: vi.fn(async () => {}),
   newFoodId: () => 'food1',
-  listFoods: async () => [],
-  subscribeToFoods: (_: string, cb: (f: unknown[]) => void) => { cb([]); return () => {} },
+  listFoods: async () => h.library,
+  subscribeToFoods: (_: string, cb: (f: unknown[]) => void) => { cb(h.library); return () => {} },
 }))
 vi.mock('../lib/repo/meals', () => ({ addMeal: h.addMeal, deleteMeal: h.deleteMeal }))
 vi.mock('../lib/repo/pantry', () => ({
   savePurchase: async (_: string, plan: PurchasePlan) => {
-    h.items = plan.items.map((i, n) => ({ ...i, id: `i${n}` }))
+    h.items = plan.items.map((i, n) => ({ ...i.item, id: `i${n}` }))
+    await h.saved
   },
   removeItem: vi.fn(),
   subscribeToPantry: (_: string, cb: (i: unknown[]) => void) => {
@@ -42,6 +45,7 @@ vi.mock('../lib/repo/pantry', () => ({
   },
 }))
 
+import { resetRead } from '../lib/pantry/readPhotos'
 import { AppRoutes } from '../routes'
 
 const product = {
@@ -63,6 +67,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.items = []
   h.photos = []
+  h.library = []
+  h.saved = Promise.resolve()
+  resetRead()
   const store = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => store.get(k) ?? null,
@@ -126,4 +133,56 @@ it('can try again when a photo could not be read', async () => {
 it('says so when a shared photo is missing', async () => {
   open('/whats-in/add?shared')
   expect((await screen.findByRole('alert')).textContent).toContain("didn't arrive")
+})
+
+it('is not offered again when the app closes while saving, but is if the save is rejected', async () => {
+  let reject: (e: Error) => void = () => {}
+  h.saved = new Promise((_, r) => { reject = r })
+  h.photos = [new Blob(['x'])]
+  open('/whats-in/add?shared')
+  await screen.findByDisplayValue('Veggie Pie')
+  click('Save 1 item')
+  await waitFor(() => expect(h.items).toHaveLength(1))
+  expect(screen.getByRole('status').textContent).toBe('Saving…')
+
+  cleanup()
+  open('/whats-in')
+  expect(screen.getByRole('button', { name: 'Add from a photo' })).toBeTruthy()
+  await act(async () => reject(new Error('denied')))
+  click('Finish checking 1 item')
+  expect(screen.getByDisplayValue('Veggie Pie')).toBeTruthy()
+})
+
+it('shows a second photo that finishes after its screen was closed', async () => {
+  h.photos = [new Blob(['x'])]
+  open('/whats-in/add?shared')
+  await screen.findByDisplayValue('Veggie Pie')
+  let finish: (r: object) => void = () => {}
+  h.readPurchase.mockReturnValueOnce(new Promise((r) => { finish = r }))
+  fireEvent.change(screen.getByLabelText(/Add another photo/), { target: { files: [new File(['y'], 'y.png')] } })
+  await waitFor(() => expect(h.readPurchase).toHaveBeenCalledTimes(2))
+
+  cleanup()
+  open('/whats-in')
+  click('Reading your photo…')
+  expect(screen.getByRole('button', { name: 'Save 1 item' })).toHaveProperty('disabled', true)
+  await act(async () => finish({ products: [{ ...product, name: 'Soup' }] }))
+  await screen.findByDisplayValue('Soup')
+  click('Save 2 items')
+  await waitFor(() => expect(h.items).toHaveLength(2))
+})
+
+it('"Wrong match" drops a saved food with the same name', async () => {
+  h.library = [{
+    id: 'old', name: 'Veggie Pie', per100g: { kcal: 99, c_g: 1, p_g: 1, f_g: 1 }, kind: 'ingredient',
+    source: 'manual', useCount: 1, lastUsedAt: { toMillis: () => 1 },
+  }]
+  h.photos = [new Blob(['x'])]
+  open('/whats-in/add?shared')
+  await screen.findByText('Saved food: Veggie Pie')
+  click('Wrong match')
+  expect(screen.queryByText('Saved food: Veggie Pie')).toBeNull()
+  expect(screen.getByText(/^200 kcal/)).toBeTruthy()
+  click('Save 1 item')
+  await waitFor(() => expect(h.items).toMatchObject([{ foodId: 'food1' }]))
 })

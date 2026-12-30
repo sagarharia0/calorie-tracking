@@ -6,10 +6,10 @@ import { Screen } from '../components/ui/Screen'
 import { TabBar } from '../components/ui/TabBar'
 import { useAuth } from '../contexts/AuthContext'
 import { useFoods } from '../hooks/useFoods'
+import { usePurchaseDraft } from '../hooks/usePurchaseDraft'
 import { usePantry } from '../hooks/usePantry'
 import { formatShortDate, todayKey } from '../lib/dateKey'
 import { defaultMealTypeForNow } from '../lib/mealType'
-import { loadDraft } from '../lib/pantry/purchase'
 import { eatNext, isEstimated, mealFor, nextPortion, oldestFirst } from '../lib/pantry/eating'
 import { bumpFoodUse } from '../lib/repo/foods'
 import { addMeal, deleteMeal } from '../lib/repo/meals'
@@ -29,7 +29,8 @@ export default function WhatsIn() {
   const [eaten, setEaten] = useState<Eaten | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
-  const [unchecked] = useState(() => (user ? (loadDraft(user.uid)?.rows.length ?? 0) : 0))
+  const { draft, reading } = usePurchaseDraft(user?.uid)
+  const unchecked = draft?.rows.length ?? 0
 
   const next = items ? eatNext(items, diet, todayKey()) : undefined
   // The suggestion goes on top, then oldest first.
@@ -89,7 +90,9 @@ export default function WhatsIn() {
 
       <div className="scroll col gap-10" style={{ flex: 1, padding: `8px 18px ${eaten || err ? 170 : 90}px` }}>
         <button className="btn accent" style={{ flexShrink: 0 }} onClick={() => navigate('/whats-in/add')}>
-          {unchecked > 0
+          {reading
+            ? 'Reading your photo…'
+            : unchecked > 0
             ? `Finish checking ${unchecked} ${unchecked === 1 ? 'item' : 'items'}`
             : <><Icon name="plus" size={16} color="#fff" /> Add from a photo</>}
         </button>

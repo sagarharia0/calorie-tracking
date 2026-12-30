@@ -1,20 +1,18 @@
-import { FirebaseError } from 'firebase/app'
 import { Timestamp } from 'firebase/firestore'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { useAuth } from '../contexts/AuthContext'
 import { useFoods } from '../hooks/useFoods'
-import { readPurchase } from '../lib/cloud'
-import { addDays, todayKey } from '../lib/dateKey'
-import { isPerServing, uniqueFoods } from '../lib/foodLibrary'
-import { searchProducts } from '../lib/openfoodfacts'
-import { takeSharedPhotos, toJpegs } from '../lib/pantry/photos'
+import { usePurchaseDraft } from '../hooks/usePurchaseDraft'
+import { todayKey } from '../lib/dateKey'
+import { takeSharedPhotos } from '../lib/pantry/photos'
 import {
-  clearDraft, isComplete, loadDraft, matchProducts, planPurchase, saveDraft, savedFoodFor, toText,
+  addToDraft, isComplete, planPurchase, removeFromDraft, saveDraft, savedFoodFor, toText,
   type Draft, type Nutrition, type Row,
 } from '../lib/pantry/purchase'
+import { readFailed, readPhotos, resetRead } from '../lib/pantry/readPhotos'
 import { listFoods, newFoodId } from '../lib/repo/foods'
 import { savePurchase } from '../lib/repo/pantry'
 import type { Food } from '../types/firestore'
@@ -24,17 +22,6 @@ const NUTRITION: [keyof Nutrition, string][] = [
 ]
 const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`
 
-function readError(e: unknown): string {
-  if (!navigator.onLine) return 'Reading a photo needs a signal. Try again when you have one.'
-  // Messages from our own functions are written to be shown, except the generic ones.
-  if (e instanceof FirebaseError) {
-    return e.code === 'functions/internal' && e.message !== 'internal'
-      ? e.message
-      : "Couldn't read that photo. Try again."
-  }
-  return e instanceof Error ? e.message : "Couldn't read that photo. Try again."
-}
-
 export default function AddPurchase() {
   const { user } = useAuth()
   const uid = user?.uid
@@ -42,47 +29,10 @@ export default function AddPurchase() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const shared = params.has('shared')
-  const [draft, setDraft] = useState<Draft | null>(() => (uid ? loadDraft(uid) : null))
-  const [reading, setReading] = useState(false)
+  const { draft, reading, error, photos } = usePurchaseDraft(uid)
   const [saving, setSaving] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  // Held in memory only, for "Try again".
-  const [photos, setPhotos] = useState<Blob[]>([])
-
-  const change = useCallback((next: (d: Draft | null) => Draft) => {
-    if (!uid) return
-    // From storage, so a photo still being read isn't lost if this screen closes.
-    const updated = next(loadDraft(uid))
-    saveDraft(uid, updated)
-    setDraft(updated)
-  }, [uid])
-
-  const read = useCallback(async (chosen: Blob[]) => {
-    if (!uid || chosen.length === 0) return
-    setPhotos(chosen)
-    setReading(true)
-    setErr(null)
-    try {
-      const library = await listFoods(uid).catch(() => [])
-      const { products, date } = await readPurchase({
-        images: await toJpegs(chosen),
-        savedFoods: uniqueFoods(library).filter((f) => !isPerServing(f)).slice(0, 400).map((f) => f.name),
-      })
-      setPhotos([])
-      if (products.length === 0) {
-        setErr("Couldn't find any food in that. Try a clearer photo.")
-        return
-      }
-      const rows = await matchProducts(products, library, searchProducts)
-      const today = todayKey()
-      const boughtOn = date && date <= today && date >= addDays(today, -60) ? date : today
-      change((d) => ({ boughtOn: d?.boughtOn ?? boughtOn, rows: [...(d?.rows ?? []), ...rows] }))
-    } catch (e) {
-      setErr(readError(e))
-    } finally {
-      setReading(false)
-    }
-  }, [uid, change])
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const err = saveError ?? error
 
   // Arrived from the share menu. Runs once: taking the photos also deletes them.
   const taken = useRef(false)
@@ -93,18 +43,27 @@ export default function AddPurchase() {
       .catch(() => [])
       .then((found) => {
         setParams({}, { replace: true })
-        if (found.length > 0) return read(found)
-        setErr("The shared photo didn't arrive. Choose it here instead.")
+        if (found.length > 0) return readPhotos(uid, found)
+        readFailed("The shared photo didn't arrive. Choose it here instead.")
       })
-  }, [shared, uid, read, setParams])
+  }, [shared, uid, setParams])
 
+  const change = (patch: Partial<Draft>) => {
+    if (uid && draft) saveDraft(uid, { ...draft, ...patch })
+  }
   const updateRow = (key: string, patch: Partial<Row>) =>
-    change((d) => ({ ...d!, rows: d!.rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) }))
+    change({ rows: rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) })
+
+  const read = (chosen: Blob[]) => {
+    setSaveError(null)
+    if (uid) void readPhotos(uid, chosen)
+  }
 
   const discard = () => {
-    if (!uid || !window.confirm('Discard this list?')) return
-    clearDraft(uid)
-    setDraft(null)
+    if (!window.confirm('Discard this list?')) return
+    change({ rows: [] })
+    resetRead()
+    setSaveError(null)
   }
 
   const rows = draft?.rows ?? []
@@ -113,14 +72,18 @@ export default function AddPurchase() {
   const onSave = async () => {
     if (!uid || !draft || !ready || saving || reading) return
     setSaving(true)
-    setErr(null)
+    setSaveError(null)
+    const library = foods ?? (await listFoods(uid).catch(() => []))
+    const write = savePurchase(uid, planPurchase(draft, library, () => newFoodId(uid), Timestamp.now()))
+    // Already queued on this phone, so closing the app now can't save it twice.
+    removeFromDraft(uid, draft.rows)
     try {
-      const library = foods ?? (await listFoods(uid).catch(() => []))
-      await savePurchase(uid, planPurchase(draft, library, () => newFoodId(uid), Timestamp.now()))
-      clearDraft(uid)
+      await write
+      resetRead()
       navigate('/whats-in', { replace: true })
     } catch {
-      setErr("Couldn't save it. Try again.")
+      addToDraft(uid, draft.rows, draft.boughtOn)
+      setSaveError("Couldn't save it. Try again.")
       setSaving(false)
     }
   }
@@ -149,7 +112,7 @@ export default function AddPurchase() {
               type="date"
               max={todayKey()}
               value={draft!.boughtOn}
-              onChange={(e) => change((d) => ({ ...d!, boughtOn: e.target.value }))}
+              onChange={(e) => change({ boughtOn: e.target.value })}
             />
           </label>
         )}
@@ -160,11 +123,13 @@ export default function AddPurchase() {
             row={row}
             saved={savedFoodFor(row, foods ?? [])}
             onChange={(patch) => updateRow(row.key, patch)}
-            onRemove={() => change((d) => ({ ...d!, rows: d!.rows.filter((r) => r.key !== row.key) }))}
+            onRemove={() => change({ rows: rows.filter((r) => r.key !== row.key) })}
           />
         ))}
 
-        {reading ? (
+        {saving ? (
+          <div className="card" role="status" style={{ textAlign: 'center', fontWeight: 600, flexShrink: 0 }}>Saving…</div>
+        ) : reading ? (
           <div className="card" role="status" style={{ textAlign: 'center', fontWeight: 600, flexShrink: 0 }}>
             Reading your photo…
             <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>This can take a minute. Keep the app open.</div>
@@ -193,7 +158,7 @@ export default function AddPurchase() {
                 onChange={(e) => {
                   const chosen = [...(e.target.files ?? [])]
                   e.target.value = '' // so the same photo can be chosen again
-                  void read(chosen)
+                  read(chosen)
                 }}
               />
             </label>
@@ -314,11 +279,16 @@ function RowCard({ row, saved, onChange, onRemove }: {
             Edit nutrition
           </button>
         )}
-        {row.source.kind !== 'estimate' && (
+        {(saved || row.source.kind === 'off') && (
           <button
             className="btn ghost"
             style={{ height: 44, fontSize: 13.5, padding: '0 8px' }}
-            onClick={() => onChange({ source: { kind: 'estimate' }, nutrition: row.estimate, edited: false })}
+            onClick={() => onChange({
+              source: { kind: 'estimate' },
+              nutrition: row.estimate,
+              edited: false,
+              ...(saved ? { rejected: [...(row.rejected ?? []), saved.id] } : {}),
+            })}
           >
             Wrong match
           </button>

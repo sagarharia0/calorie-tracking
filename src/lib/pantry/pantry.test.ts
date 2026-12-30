@@ -35,6 +35,9 @@ describe('matching', () => {
     ['Fage Total 0% Greek Yoghurt', 'Fage total 0% Greek yogurt', true],
     ['Fage Total 0% Greek Yoghurt', 'Fage Total 5% Greek Yoghurt', false],
     ['Tesco Bread', 'Tesco Finest Tiger Bread', false],
+    ['Tesco Semi Skimmed Milk', 'Tesco Skimmed Milk', false],
+    ['Tesco Greek Yogurt', 'Tesco Light Greek Yogurt', false],
+    ['Mac and Cheese', 'Mac & Cheese', true],
     ['Bananas', 'Organic Fairtrade Bananas', false],
   ])('%s and %s: %s', (a, b, same) => expect(!!bestMatch(a, [hit(b)])).toBe(same))
 
@@ -89,21 +92,37 @@ describe('planning a purchase', () => {
     expect(foods).toHaveLength(1)
     expect(foods[0].food).toMatchObject({ name: 'Pie', estimated: true, source: 'llm-suggested' })
     expect(items).toMatchObject([
-      { foodId: foods[0].id, bought: 800, left: 800, packSize: 400, pricePence: 350, estimated: true },
-      { foodId: foods[0].id },
+      { item: { foodId: foods[0].id, bought: 800, left: 800, packSize: 400, pricePence: 350, estimated: true } },
+      { item: { foodId: foods[0].id } },
     ])
   })
 
   it('reuses a saved food, and corrects it only when numbers were typed in', async () => {
     const library = [food('a', 'Pie', { estimated: true })]
     const [row] = await matchProducts([product('Pie')], library, async () => [])
-    expect(plan([row], library)).toMatchObject({ foods: [], corrections: [], items: [{ foodId: 'a', estimated: true }] })
+    expect(plan([row], library)).toMatchObject({ foods: [], corrections: [], items: [{ item: { foodId: 'a', estimated: true } }] })
 
     const edited = { ...row, edited: true, nutrition: { ...row.nutrition, kcal: '300' } }
     const p = plan([edited], library)
     expect(p.corrections).toEqual([{ id: 'a', changes: { per100g: { ...per100g, kcal: 300 }, estimated: false } }])
-    expect(p.items[0].per100g.kcal).toBe(300)
-    expect(p.items[0].estimated).toBeUndefined()
+    expect(p.items[0].item.per100g.kcal).toBe(300)
+    expect(p.items[0].item.estimated).toBeUndefined()
+  })
+
+  it('leaves a rejected saved food alone, even with the same name', async () => {
+    const library = [food('a', 'Pie')]
+    const [row] = await matchProducts([product('Pie')], library, async () => [])
+    const wrong: Row = { ...row, source: { kind: 'estimate' }, rejected: ['a'], edited: true }
+    const p = plan([wrong, { ...wrong, key: 'second' }], library)
+    expect(p.foods).toHaveLength(1)
+    expect(p.items.map((i) => i.item.foodId)).toEqual([p.foods[0].id, p.foods[0].id])
+    expect(p.corrections.some((c) => c.id === 'a')).toBe(false)
+  })
+
+  it('gives the same item ids when a list is saved again', async () => {
+    const rows = await rowsFor(product('Pie'), product('Soup'))
+    expect(plan(rows).items.map((i) => i.id)).toEqual(plan(rows).items.map((i) => i.id))
+    expect(new Set(plan(rows).items.map((i) => i.id)).size).toBe(2)
   })
 
   it('needs a name, a size and nutrition', async () => {

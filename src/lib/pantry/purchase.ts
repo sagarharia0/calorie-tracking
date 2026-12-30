@@ -25,20 +25,45 @@ export type Row = {
   nutrition: Nutrition // per 100 g or ml
   edited: boolean // nutrition typed in by hand
   estimate: Nutrition // to go back to when the match is wrong
+  rejected?: string[] // saved foods marked as a wrong match
 }
 export type Draft = { boughtOn: DateKey; rows: Row[] }
 
 const key = (uid: string) => `macro:purchase:${uid}`
 
-export function loadDraft(uid: string): Draft | null {
+export const storedDraft = (uid: string) => localStorage.getItem(key(uid))
+export function parseDraft(stored: string | null): Draft | null {
   try {
-    return JSON.parse(localStorage.getItem(key(uid)) ?? 'null') as Draft | null
+    return JSON.parse(stored ?? 'null') as Draft | null
   } catch {
     return null
   }
 }
-export const saveDraft = (uid: string, d: Draft) => localStorage.setItem(key(uid), JSON.stringify(d))
-export const clearDraft = (uid: string) => localStorage.removeItem(key(uid))
+export const loadDraft = (uid: string) => parseDraft(storedDraft(uid))
+
+const listeners = new Set<() => void>()
+export function onDraftChange(listener: () => void) {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+// A draft with no rows is removed.
+export function saveDraft(uid: string, d: Draft): void {
+  if (d.rows.length > 0) localStorage.setItem(key(uid), JSON.stringify(d))
+  else localStorage.removeItem(key(uid))
+  listeners.forEach((l) => l())
+}
+
+export function addToDraft(uid: string, rows: Row[], boughtOn: DateKey): void {
+  const d = loadDraft(uid)
+  saveDraft(uid, { boughtOn: d?.boughtOn ?? boughtOn, rows: [...(d?.rows ?? []), ...rows] })
+}
+
+// Takes out only these rows, so any that arrived meanwhile are kept.
+export function removeFromDraft(uid: string, rows: Row[]): void {
+  const d = loadDraft(uid)
+  const gone = new Set(rows.map((r) => r.key))
+  if (d) saveDraft(uid, { ...d, rows: d.rows.filter((r) => !gone.has(r.key)) })
+}
 
 export const toText = (p: FoodPer100g): Nutrition => {
   const text = (n: number) => String(Math.round(n * 10) / 10)
@@ -48,20 +73,16 @@ export const toText = (p: FoodPer100g): Nutrition => {
 const sameWord = (a: string, b: string) =>
   a === b || (a.length >= 5 && b.length >= 5 && !/\d/.test(a + b) && editDistance(a, b) <= 1)
 
-// The search returns anything sharing a word, so only accept a product when
-// nearly every word agrees both ways and the numbers (0%, 5%) are identical.
+// The search returns anything sharing a word. One different word can mean a
+// different product (semi, light, 0%), so every word has to match both ways.
 export function bestMatch(name: string, hits: OffHit[]): OffHit | undefined {
-  const wanted = [...new Set(words(name))]
-  const numbers = (list: string[]) => list.filter((w) => /^\d+$/.test(w)).sort().join()
-  let best: { hit: OffHit; score: number } | undefined
-  for (const hit of hits) {
-    const got = [...new Set(words(hit.name))]
-    if (numbers(got) !== numbers(wanted)) continue
-    const shared = wanted.filter((w) => got.some((g) => sameWord(w, g))).length
-    const score = (2 * shared) / (wanted.length + got.length)
-    if (score >= 0.8 && score > (best?.score ?? 0)) best = { hit, score }
-  }
-  return best?.hit
+  const parts = (s: string) => words(s).filter((w) => !['and', 'the', 'of'].includes(w))
+  const wanted = parts(name)
+  const covers = (a: string[], b: string[]) => b.every((w) => a.some((x) => sameWord(w, x)))
+  return hits.find((hit) => {
+    const got = parts(hit.name)
+    return wanted.length > 0 && covers(got, wanted) && covers(wanted, got)
+  })
 }
 
 async function toRow(
@@ -119,11 +140,12 @@ export async function matchProducts(
 
 // The saved food a row will use. Checked again after a rename.
 export function savedFoodFor(row: Row, library: Food[]): Food | undefined {
-  const { source } = row
-  const linked = source.kind === 'saved' ? library.find((f) => f.id === source.foodId) : undefined
+  const { source, rejected = [] } = row
+  const allowed = library.filter((f) => !rejected.includes(f.id))
+  const linked = source.kind === 'saved' ? allowed.find((f) => f.id === source.foodId) : undefined
   return (
     linked ??
-    findSavedFood(library, {
+    findSavedFood(allowed, {
       name: row.name,
       ...(source.kind === 'off' ? { barcode: source.barcode } : {}),
     })
@@ -145,11 +167,12 @@ export function isComplete(row: Row): boolean {
 export type PurchasePlan = {
   foods: { id: string; food: Omit<Food, 'id'> }[]
   corrections: { id: string; changes: Pick<Food, 'per100g' | 'estimated'> }[]
-  items: Omit<PantryItem, 'id'>[]
+  items: { id: string; item: Omit<PantryItem, 'id'> }[]
 }
 
 // Everything to write for a checked purchase. Each product reuses a saved food
-// where there is one, including one added by an earlier row.
+// where there is one, including one added by an earlier row. Items take their
+// row's key as id, so saving the same list again can't add them twice.
 export function planPurchase(
   { rows, boughtOn }: Draft,
   library: Food[],
@@ -191,19 +214,22 @@ export function planPurchase(
     }
     const bought = boughtAmount(row)
     plan.items.push({
-      name,
-      foodId: food.id,
-      per100g: food.per100g,
-      ...(food.estimated ? { estimated: true } : {}),
-      bought,
-      left: bought,
-      packSize: Math.max(1, Math.round(Number(row.size))),
-      portion: row.portion,
-      unit: row.unit,
-      ...(row.pricePence ? { pricePence: row.pricePence } : {}),
-      suits: row.suits,
-      boughtOn,
-      addedAt: now,
+      id: row.key,
+      item: {
+        name,
+        foodId: food.id,
+        per100g: food.per100g,
+        ...(food.estimated ? { estimated: true } : {}),
+        bought,
+        left: bought,
+        packSize: Math.max(1, Math.round(Number(row.size))),
+        portion: row.portion,
+        unit: row.unit,
+        ...(row.pricePence ? { pricePence: row.pricePence } : {}),
+        suits: row.suits,
+        boughtOn,
+        addedAt: now,
+      },
     })
   }
   return plan

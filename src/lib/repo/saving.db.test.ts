@@ -103,10 +103,10 @@ it('saves a purchase, and keeps stock in step with meals, offline included', asy
       name: 'Pie', per100g, kind: 'ingredient' as const, source: 'manual' as const, useCount: 0, lastUsedAt: now,
     } }],
     corrections: [],
-    items: [{
+    items: [{ id: 'pie-1', item: {
       name: 'Pie', foodId: 'pie', per100g, bought: 400, left: 400, packSize: 400, portion: 200,
       unit: 'g' as const, suits: [], boughtOn: '2026-01-01', addedAt: now,
-    }],
+    } }],
   }
   const stock = () =>
     new Promise<PantryItem[]>((resolve, reject) => {
@@ -118,7 +118,9 @@ it('saves a purchase, and keeps stock in step with meals, offline included', asy
   const day = '2026-01-03'
 
   await savePurchase(uid, plan)
+  await savePurchase(uid, plan) // saving again doesn't add it twice
   expect(await getFood(uid, 'pie')).toMatchObject({ name: 'Pie' })
+  expect(await stock()).toHaveLength(1)
   const [{ id }] = await stock()
 
   // Eat half offline, then the rest, then undo the rest.
