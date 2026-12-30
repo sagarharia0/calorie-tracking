@@ -89,7 +89,7 @@ const STALE_DAYS = 56
 
 // Ratios between exercises differ too much from person to person to assume one.
 // So this uses the owner's own: how the two compared when both were being done.
-export function guessFromSimilar(ex: Exercise, workouts: Workout[]): { kg: number; from: string } | null {
+export function guessFromSimilar(ex: Exercise, workouts: Workout[], today: DateKey): { kg: number; from: string } | null {
   if (ex.bodyweight) return null
   const usable = (id: string) =>
     entriesFor(workouts, id)
@@ -97,14 +97,15 @@ export function guessFromSimilar(ex: Exercise, workouts: Workout[]): { kg: numbe
       .map((e) => ({ date: e.date, ...topSets(id, e.sets) }))
       .filter((e) => e.load > 0)
       .map((e) => ({ ...e, strength: strength(e.load, e.reps) }))
-  const newest = workouts[0]?.date
   const own = usable(ex.id)
   const roundDown = (kg: number) => trimKg(Math.floor(kg / ex.stepKg + 1e-9) * ex.stepKg)
 
   for (const other of alternativesFor(ex.id).filter((o) => !o.bodyweight)) {
     const theirs = usable(other.id)
     const now = theirs.at(-1)
-    if (!now || daysBetween(now.date, newest) > RECENT_DAYS) continue
+    // Only from something being trained now, and that didn't hurt.
+    if (!now || isBackAfterBreak(workouts, other.id, today)) continue
+    if (skipEasyDays(entriesFor(workouts, other.id)).at(-1)?.hurt) continue
 
     const ratios = own.flatMap((a) => {
       const near = theirs.filter((b) => Math.abs(daysBetween(a.date, b.date)) <= RECENT_DAYS)
@@ -154,7 +155,7 @@ export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[
   const newest = workouts[0]?.date
   const lastDone = entries.at(-1)
   if (!lastDone || daysBetween(lastDone.date, newest) > STALE_DAYS) {
-    const guess = guessFromSimilar(ex, workouts)
+    const guess = guessFromSimilar(ex, workouts, today)
     if (guess) {
       return { kg: guess.kg, reps: fill(ex.reps[0]), note: `A guess from your ${guess.from.toLowerCase()}. Change it if it feels wrong.` }
     }

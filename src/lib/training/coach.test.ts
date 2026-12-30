@@ -4,7 +4,7 @@ import { checkNote } from '../../../functions/src/checkNote'
 import type { RepsLeft, StrengthWorkout, Workout, WorkoutExercise, WorkoutSet } from '../../types/firestore'
 import { addDays } from '../dateKey'
 import {
-  adviceFor as adviceOn, coachedTarget as targetOn, consistency, factsFor, findingsFor, fourWeekProgress, guessFromSimilar, neglectedMuscles,
+  adviceFor as adviceOn, coachedTarget as targetOn, consistency, factsFor, findingsFor, fourWeekProgress, guessFromSimilar as guessOn, neglectedMuscles,
 } from './coach'
 import { plannedMuscleSets, weeklyMuscleSets } from './muscles'
 import { PLAN, estimateMinutes, getExercise, type Exercise } from './plan'
@@ -28,6 +28,7 @@ const latestScore = (h: Workout[]) => scoreWorkout(h, h[0].id)
 // As if training again on the day of the last workout, unless told otherwise.
 const coachedTarget = (ex: Exercise, count: number, h: Workout[], today = h[0].date) => targetOn(ex, count, h, today)
 const adviceFor = (h: Workout[], id: string, today = h[0].date) => adviceOn(h, id, today)
+const guessFromSimilar = (ex: Exercise, h: Workout[], today = h[0].date) => guessOn(ex, h, today)
 const pointsFor = (h: Workout[], key: string) => latestScore(h)?.parts.find((p) => p.key === key)?.points
 
 describe('comparing two sessions', () => {
@@ -107,6 +108,11 @@ describe('stalled', () => {
     const h = history(bench(0, sets(60, 8, 8, 8), '0'), bench(7, sets(60, 8, 8, 7), '0'), bench(14, sets(60, 8, 8, 8), '1-2'))
     expect(adviceFor(h, 'bench-press')?.kind).toBe('stalled')
   })
+  it('does not mistake building back up from a small step down', () => {
+    const h = history(bench(0, sets(60, 5, 5, 5), '0'), bench(7, sets(57.5, 6, 6, 6), '1-2'), bench(14, sets(57.5, 7, 7, 7), '1-2'))
+    expect(adviceFor(h, 'bench-press')).toBeNull()
+    expect(coachedTarget(getExercise('bench-press')!, 3, h)).toMatchObject({ kg: 57.5, reps: [8, 8, 8] })
+  })
   it('suggests more rest when later sets drop off, and a swap when it goes on', () => {
     const drop = history(...[0, 7, 14].map((n) => bench(n, sets(60, 10, 8, 6), '0')))
     expect(adviceFor(drop, 'bench-press')?.text).toContain('rest a minute longer')
@@ -168,6 +174,11 @@ describe('returning after a break', () => {
     expect(back([bench(0, sets(60, 10, 10, 10))], 10).kg).toBe(60) // it would have gone up
     const swapped = [21, 28, 35].map((n) => day(35 + n, [did('incline-db-press', sets(20, 8))])).toReversed()
     expect(back([...swapped, ...flat('0', 6)], 2).note).not.toContain('Swap')
+  })
+  it('does not treat training once a week as a break', () => {
+    const other = (n: number) => day(n, [did('lat-pulldown', sets(50, 8))])
+    const h = history(day(0, [did('squat', sets(80, 10, 10, 10))]), other(7), other(14))
+    expect(coachedTarget(getExercise('squat')!, 3, h, addDays(START, 21)).kg).toBe(82.5)
   })
   it('covers the second workout back, and cardio during the break', () => {
     const squat = getExercise('squat')!
@@ -306,6 +317,18 @@ describe('links between exercises', () => {
     const both = [...benchOnly, bench(7, sets(50, 8)), day(5, [did('chest-press-machine', sets(25, 8))])]
     expect(guessFromSimilar(press, both)).toEqual({ kg: 25, from: 'Bench press' })
     expect(coachedTarget(press, 3, both).note).toMatch(/^A guess from your bench press/)
+  })
+  it('makes no guess from something that hurt, or from before a break', () => {
+    const hammer = getExercise('hammer-curl')!
+    const curl = (n: number, kg: number, hurt = false) => day(n, [did('biceps-curl', sets(kg, 12), undefined, { hurt })])
+    expect(guessFromSimilar(hammer, history(curl(0, 14), curl(7, 10, true)))).toBeNull()
+
+    const press = getExercise('incline-db-press')!
+    const h = history(
+      day(0, [did('incline-db-press', sets(20, 10)), did('bench-press', sets(60, 8))]), bench(85, sets(65, 8)), bench(92, sets(70, 8)),
+    )
+    expect(coachedTarget(press, 3, h).kg).toBe(22)
+    expect(coachedTarget(press, 3, h, addDays(START, 150))).toMatchObject({ kg: 20, note: expect.stringContaining('after a break') })
   })
   it('starts one size down with the same dumbbells', () =>
     expect(guessFromSimilar(getExercise('hammer-curl')!, [day(0, [did('biceps-curl', sets(10, 12))])]))

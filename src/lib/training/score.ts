@@ -16,7 +16,7 @@ export type Entry = {
 }
 
 const GYM_BREAK_DAYS = 10
-const EXERCISE_BREAK_DAYS = 21
+const EXERCISE_BREAK_DAYS = 28 // training once a week, the plan takes 21 days to come round
 
 export const daysBetween = (from: DateKey, to: DateKey): number =>
   Math.round((parseKey(to).getTime() - parseKey(from).getTime()) / 86_400_000)
@@ -100,6 +100,10 @@ export function compareSets(exerciseId: string, before: WorkoutSet[], after: Wor
   return change > 0.02 ? 'up' : change < -0.02 ? 'down' : 'same'
 }
 
+// Below the lowest target reps, so the next target is a little lighter.
+const wasTooHeavy = (exerciseId: string, sets: WorkoutSet[]) =>
+  Math.max(...topSets(exerciseId, sets).reps) < (getExercise(exerciseId)?.reps[0] ?? 0)
+
 // ─── Coasting and stalls ────────────────────────────────────────
 
 const STREAK = 3
@@ -115,6 +119,7 @@ function currentRun(exerciseId: string, entries: Entry[]): Entry[] {
       const from = topSets(exerciseId, e.sets).load
       const to = topSets(exerciseId, next.sets).load
       if (to < from - Math.abs(from) * 0.05) break
+      if (to < from && wasTooHeavy(exerciseId, e.sets)) break
     }
     run.unshift(e)
     if (e.afterBreak) break
@@ -174,9 +179,7 @@ function judge(exerciseId: string, entries: Entry[], at: number): Verdict {
   const before = entries[from]
   const change = compareSets(exerciseId, before.sets, now.sets)
   if (change !== 'down') return change
-  const min = getExercise(exerciseId)?.reps[0] ?? 0
-  const wasTooHeavy = Math.max(...topSets(exerciseId, before.sets).reps) < min
-  return between.length > 0 || now.afterBreak || wasTooHeavy ||
+  return between.length > 0 || now.afterBreak || wasTooHeavy(exerciseId, before.sets) ||
     plateauFor(exerciseId, entries.slice(0, at))?.kind === 'stalled'
     ? 'excused'
     : 'down'
