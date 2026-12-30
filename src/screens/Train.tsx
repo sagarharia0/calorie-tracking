@@ -166,10 +166,8 @@ function HistoryRow({ w, uid }: { w: Workout; uid: string }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState(false)
-  const minutes =
-    w.kind === 'cardio'
-      ? w.minutes
-      : Math.max(1, Math.round((w.finishedAt.toMillis() - w.startedAt.toMillis()) / 60000))
+  const ms = w.kind === 'cardio' ? w.minutes * 60000 : w.finishedAt.toMillis() - w.startedAt.toMillis()
+  const minutes = ms > 0 ? Math.max(1, Math.round(ms / 60000)) : 0 // 0 when unknown
 
   const onDelete = async () => {
     if (!window.confirm(`Delete ${w.name} from ${formatPastDate(w.date)}?`)) return
@@ -197,7 +195,7 @@ function HistoryRow({ w, uid }: { w: Workout; uid: string }) {
           <span className="muted" style={{ fontSize: 12, fontWeight: 600 }}>{formatPastDate(w.date)}</span>
         </span>
         <span className="muted tnum" style={{ fontSize: 12.5, fontWeight: 600 }}>
-          {minutes} min{w.kind === 'cardio' && w.distanceKm ? ` · ${w.distanceKm} km` : ''}
+          {minutes > 0 && `${minutes} min`}{w.kind === 'cardio' && w.distanceKm ? ` · ${w.distanceKm} km` : ''}
         </span>
       </button>
       {open && (

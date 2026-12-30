@@ -74,6 +74,11 @@ describe('toWorkouts', () => {
     expect(w.exercises.map((e) => e.sets[0].kg)).toEqual([27.22, 5.44])
   })
 
+  it('ignores the length when the timer was left running', () => {
+    const [w] = toWorkouts(parseStrong(SEMICOLON.replace('3900', '88000')), choices())
+    expect(w.finishedAt.toMillis()).toBe(w.startedAt.toMillis())
+  })
+
   it('gives the same workout the same id every time, even renamed or in the other layout', () => {
     const ids = (text: string) => toWorkouts(parseStrong(text), choices()).map((w) => w.id)
     expect(ids(COMMA)).toEqual(['strong-20250201-070000', 'strong-20250301-180509'])

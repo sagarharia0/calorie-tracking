@@ -9,7 +9,7 @@ Each brief is sized for one fresh Claude Code session. Start one with:
 | 01 | [Pull request checks and review](01-pr-checks.md) | – | Done |
 | 02 | [Breathing pacer](02-breathing-pacer.md) | – | Done |
 | 03 | [Technique visuals](03-technique-visuals.md) | – | Done |
-| 04 | [Progress charts and Strong import](04-progress-and-import.md) | Strong export, for the import | Built; import still to be checked against a real export |
+| 04 | [Progress charts and Strong import](04-progress-and-import.md) | Strong export, for the import | Done |
 | 05 | [Workout score and coaching](05-score-and-coaching.md) | 04 | To do |
 | 06 | [Training-aware nutrition](06-training-nutrition.md) | 04 | To do |
 | 07 | [What I have in](07-food-at-home.md) | – | To do |

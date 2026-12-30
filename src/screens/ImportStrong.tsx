@@ -251,7 +251,7 @@ function Matches({ parsed, choices, onMatch }: {
           <div className="row spread gap-8" style={{ marginBottom: 6, alignItems: 'baseline' }}>
             <span style={{ fontSize: 13.5, fontWeight: 700 }}>{e.name}</span>
             <span className="muted tnum" style={{ flexShrink: 0, fontSize: 12, fontWeight: 600 }}>
-              {count(e.sets, 'set')}{e.topWeight > 0 && ` · up to ${e.topWeight} ${e.unit ?? choices.unit}`}
+              {count(e.sets, 'set')}{e.topWeight > 0 && ` · up to ${Math.round(e.topWeight * 10) / 10} ${e.unit ?? choices.unit}`}
             </span>
           </div>
           <select

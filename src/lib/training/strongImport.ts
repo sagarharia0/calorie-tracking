@@ -181,7 +181,7 @@ const STRONG_NAMES: Record<string, string[]> = {
   'leg-curl': ['Seated Leg Curl (Machine)'],
   'lying-leg-curl': ['Lying Leg Curl (Machine)'],
   'calf-raise': ['Standing Calf Raise (Machine)', 'Standing Calf Raise (Bodyweight)'],
-  'leg-press-calf-raise': ['Calf Press on Leg Press'],
+  'leg-press-calf-raise': ['Calf Press on Leg Press', 'Calf Press on Seated Leg Press'],
 }
 
 const byStrongName = new Map([
@@ -196,6 +196,9 @@ export type ImportChoices = {
   unit: Unit // for weights where the file doesn't say
   dumbbells: 'each' | 'both' // whether Strong's dumbbell weights are for one or for the pair
 }
+
+// Longer than this and the timer was left running, so the real length is unknown.
+const MAX_SECONDS = 3 * 3600
 
 const KG_PER_LB = 0.45359237
 
@@ -217,7 +220,7 @@ export function toWorkouts(parsed: StrongExport, { matches, unit, dumbbells }: I
       name: w.name,
       date: dateKey(w.startedAt),
       startedAt: Timestamp.fromDate(w.startedAt),
-      finishedAt: Timestamp.fromMillis(w.startedAt.getTime() + w.seconds * 1000),
+      finishedAt: Timestamp.fromMillis(w.startedAt.getTime() + (w.seconds > MAX_SECONDS ? 0 : w.seconds) * 1000),
       exercises: [...exercises.values()],
     }
   })

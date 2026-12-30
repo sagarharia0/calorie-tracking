@@ -62,9 +62,12 @@ export function metricsFor(exerciseId: string, history: SessionStats[]): Metric[
     })
   const ex = getExercise(exerciseId)
   const assisted = !ex && /assisted/i.test(exerciseId)
-  const weighted = history.some((s) => s.topKg > 0)
+  const weightedCount = history.filter((s) => s.topKg > 0).length
+  const weighted = weightedCount > 0
+  // A custom exercise done mostly without weight, such as press-ups.
+  const mostlyBodyweight = !ex && weightedCount * 2 < history.length
 
-  if (ex?.bodyweight || assisted || !weighted) {
+  if (ex?.bodyweight || assisted || mostlyBodyweight || !weighted) {
     return [
       { title: 'Most reps in a set', unit: 'reps', points: points((s) => s.bestReps) },
       { title: 'Total reps', unit: 'reps', points: points((s) => s.totalReps) },

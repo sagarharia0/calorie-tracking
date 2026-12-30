@@ -50,6 +50,11 @@ it('charts weights, or reps where your body is the weight', () => {
   expect(titles('custom:pull up (assisted)', set(20, 8))).toEqual(reps)
 })
 
+it('charts reps for a custom exercise only sometimes done with weight', () => {
+  const days = [set(5, 10), set(0, 20), set(0, 18)].map((s, i) => gym(`2026-01-0${3 - i}`, ['custom:press up', [s]]))
+  expect(metricsFor('custom:press up', exerciseHistory(days, 'custom:press up'))[0].title).toBe('Most reps in a set')
+})
+
 it('leaves sessions of only long sets out of the estimate', () => {
   const history = exerciseHistory([
     gym('2026-01-02', ['squat', [set(40, 20)]]), gym('2026-01-01', ['squat', [set(60, 10)]]),
