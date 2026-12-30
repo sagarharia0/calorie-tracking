@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNow } from '../../hooks/useNow'
 import { useStoredFlag } from '../../hooks/useStoredFlag'
 import { buildPhases, pacerAt, type PhaseKind } from '../../lib/training/pacer'
-import { tempoFor, type Exercise, type Tempo } from '../../lib/training/plan'
+import { tempoFor, type Cues, type Exercise, type Tempo } from '../../lib/training/plan'
 import { BreathShape } from './BreathShape'
 
 const COLOR: Record<PhaseKind, string> = {
@@ -15,13 +15,30 @@ const COLOR: Record<PhaseKind, string> = {
 
 const seconds = (n: number) => `${n} second${n === 1 ? '' : 's'}`
 
-const howTo = (t: Tempo) => {
-  if (t.brace) {
-    return 'Before each rep, breathe in and brace: tighten your stomach as if someone were about to poke it. Stay tight on the way down, then breathe out as you stand up.'
+// Each half of the rep in the order you do it, paired with its breath.
+function HowTo({ exercise, tempo }: { exercise: Exercise; tempo: Tempo }) {
+  const lift = { move: exercise.cues.lift, breath: 'breathe out', sec: tempo.liftSec, color: COLOR.lift }
+  const lower = {
+    move: exercise.cues.lower,
+    breath: tempo.brace ? 'hold' : 'breathe in',
+    sec: tempo.lowerSec,
+    color: tempo.brace ? COLOR.brace : COLOR.lower,
   }
-  return t.first === 'lift'
-    ? `Breathe out for ${seconds(t.liftSec)} on the effort, then in for ${seconds(t.lowerSec)} on the way back.`
-    : `Breathe in for ${seconds(t.lowerSec)} on the way down, then out for ${seconds(t.liftSec)} on the effort.`
+  return (
+    <div className="col gap-12" style={{ fontSize: 20, fontWeight: 700 }}>
+      {tempo.brace && (
+        <div style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.5 }}>
+          Before each rep, breathe in and brace: tighten your stomach as if someone were about to poke it.
+        </div>
+      )}
+      {(tempo.first === 'lift' ? [lift, lower] : [lower, lift]).map((h) => (
+        <div key={h.move}>
+          {h.move}: <span style={{ color: h.color }}>{h.breath}</span>
+          <div style={{ fontSize: 14, fontWeight: 500, opacity: 0.75 }}>{seconds(h.sec)}</div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 type Props = {
@@ -76,7 +93,7 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
         <>
           <div className="col center gap-16" style={{ flex: 1, textAlign: 'center' }}>
             <div style={{ fontSize: 44, fontWeight: 800 }}>{reps} {reps === 1 ? 'rep' : 'reps'}</div>
-            <div style={{ fontSize: 17, lineHeight: 1.5 }}>{howTo(tempo)}</div>
+            <HowTo exercise={exercise} tempo={tempo} />
             {tempo.brace && (
               <div className="card chip-fat" style={{ padding: 14, fontSize: 14, fontWeight: 600, lineHeight: 1.45 }}>
                 If you have high blood pressure, don't hold your breath. Breathe steadily instead: in on the way down, out on the way up.
@@ -95,7 +112,7 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
 
       {stage === 'running' && (
         <>
-          <Running key={side} tempo={tempo} reps={reps} vibrate={vibrate} onDone={() => setStage('done')} />
+          <Running key={side} tempo={tempo} cues={exercise.cues} reps={reps} vibrate={vibrate} onDone={() => setStage('done')} />
           <button className="btn" style={QUIET} onClick={() => leave(onClose)}>Stop</button>
         </>
       )}
@@ -133,11 +150,11 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
 const BIG = { height: 64, fontSize: 20, cursor: 'pointer' } as const
 const QUIET = { background: 'rgba(255,255,255,.14)', cursor: 'pointer' } as const
 
-function Running({ tempo, reps, vibrate, onDone }: {
-  tempo: Tempo; reps: number; vibrate: boolean; onDone: () => void
+function Running({ tempo, cues, reps, vibrate, onDone }: {
+  tempo: Tempo; cues: Cues; reps: number; vibrate: boolean; onDone: () => void
 }) {
   const [startedAt] = useState(() => Date.now())
-  const phases = useMemo(() => buildPhases(tempo, reps), [tempo, reps])
+  const phases = useMemo(() => buildPhases(tempo, cues, reps), [tempo, cues, reps])
   const at = pacerAt(phases, useNow() - startedAt)
   const index = at?.index ?? -1
 
@@ -155,7 +172,10 @@ function Running({ tempo, reps, vibrate, onDone }: {
       <div data-testid="cue" style={{ fontSize: 'min(30vw, 18vh)', fontWeight: 800, lineHeight: 1, letterSpacing: '-0.03em' }}>
         {at.word}
       </div>
-      <BreathShape fill={at.fill} color={COLOR[at.kind]} size="min(64vw, 34vh)" />
+      <div data-testid="move" style={{ fontSize: 'min(12vw, 7.5vh)', fontWeight: 800, lineHeight: 1, whiteSpace: 'nowrap' }}>
+        {at.move}
+      </div>
+      <BreathShape fill={at.fill} color={at.word === 'Hold' ? COLOR.brace : COLOR[at.kind]} size="min(58vw, 28vh)" />
       <div className="tnum" style={{ fontSize: 'min(20vw, 12vh)', fontWeight: 800, lineHeight: 1 }}>
         {at.rep === 0 ? 'Ready' : <>{at.rep}<span style={{ opacity: 0.6 }}> of {reps}</span></>}
       </div>

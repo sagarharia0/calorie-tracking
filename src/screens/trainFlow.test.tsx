@@ -92,6 +92,7 @@ it('paces a set, then logs it and starts the rest', () => {
   expect(screen.getByTestId('cue').textContent).toBe('In')
   wait(2)
   expect(screen.getByTestId('cue').textContent).toBe('Out')
+  expect(screen.getByTestId('move').textContent).toBe('Pull down')
   wait(8)
   click('Log set')
   expect(screen.queryByRole('dialog')).toBeNull()

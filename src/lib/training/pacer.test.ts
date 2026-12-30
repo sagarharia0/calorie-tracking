@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest'
 import { buildPhases, pacerAt, restBreathAt } from './pacer'
-import { getExercise, tempoFor } from './plan'
+import { EXERCISES, getExercise, tempoFor } from './plan'
 
-const phasesFor = (id: string, reps: number) => buildPhases(tempoFor(getExercise(id)!), reps)
+const phasesFor = (id: string, reps: number) => {
+  const ex = getExercise(id)!
+  return buildPhases(tempoFor(ex), ex.cues, reps)
+}
 // The words shown at each second, with the rep each belongs to.
 const script = (id: string, reps: number) => {
   const phases = phasesFor(id, reps)
@@ -23,17 +26,36 @@ it('lifts first on pulls, after a breath in', () => {
 })
 
 it('cues a breath and brace before every heavy squat rep', () => {
-  const rep = (n: number) => `In${n} In${n} Brace${n} Down${n} Down${n} Down${n} Out${n}`
+  const rep = (n: number) => `In${n} In${n} Brace${n} Hold${n} Hold${n} Hold${n} Out${n}`
   expect(script('squat', 2)).toBe(`100 90 80 70 60 50 40 30 20 10 ${rep(1)} ${rep(2)}`)
   expect(tempoFor(getExercise('romanian-deadlift')!).brace).toBe(true)
   expect(tempoFor(getExercise('leg-press')!).brace).toBeUndefined()
+})
+
+it('names the movement that goes with each breath', () => {
+  const at = (id: string, sec: number) => {
+    const p = pacerAt(phasesFor(id, 2), sec * 1000)
+    return `${p?.word}: ${p?.move}`
+  }
+  expect([at('lat-pulldown', 5), at('lat-pulldown', 7), at('lat-pulldown', 8)])
+    .toEqual(['In: Stay still', 'Out: Pull down', 'In: Ease up'])
+  expect([at('bench-press', 5), at('bench-press', 8)]).toEqual(['In: Lower', 'Out: Push up'])
+  expect([at('squat', 12), at('squat', 13), at('squat', 16)])
+    .toEqual(['Brace: Tighten up', 'Hold: Go down', 'Out: Stand up'])
+})
+
+it('keeps every movement cue short, and free of the breathing words', () => {
+  for (const cue of EXERCISES.flatMap((e) => [e.cues.lift, e.cues.lower])) {
+    expect(cue.length).toBeLessThanOrEqual(12)
+    expect(cue).not.toMatch(/\b(in|out)\b/i)
+  }
 })
 
 it('fills on the in-breath, empties on the out-breath and holds while braced', () => {
   const press = phasesFor('bench-press', 1)
   expect(pacerAt(press, 6500)?.fill).toBeCloseTo(0.5)
   expect(pacerAt(press, 8250)?.fill).toBeCloseTo(0.75)
-  expect(pacerAt(phasesFor('squat', 1), 14_000)).toMatchObject({ word: 'Down', fill: 1 })
+  expect(pacerAt(phasesFor('squat', 1), 14_000)).toMatchObject({ word: 'Hold', fill: 1 })
 })
 
 it('changes phase exactly on time and ends after the last rep', () => {
