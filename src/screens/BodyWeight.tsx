@@ -94,7 +94,7 @@ export default function BodyWeight() {
             <label className="col gap-6" style={{ flex: 1, minWidth: 0 }}>
               <span className="section-title">Weight in kg</span>
               <input
-                className="input" type="number" inputMode="decimal" step="any" value={kg}
+                className="input" disabled={status === 'saving'} type="number" inputMode="decimal" step="any" value={kg}
                 placeholder={last ? String(last.kg) : ''}
                 onChange={(e) => { setKg(e.target.value); setStatus(null) }}
               />
@@ -102,7 +102,7 @@ export default function BodyWeight() {
             <label className="col gap-6" style={{ flex: 1, minWidth: 0 }}>
               <span className="section-title">Date</span>
               <input
-                className="input" type="date" max={today} value={date}
+                className="input" disabled={status === 'saving'} type="date" max={today} value={date}
                 onChange={(e) => { setPicked(e.target.value); setStatus(null) }}
               />
             </label>

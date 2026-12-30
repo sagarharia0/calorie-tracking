@@ -8,6 +8,7 @@ import { mean, weightsBetween } from './weight'
 export const REVIEW_DAYS = 14
 export const MIN_WEIGH_INS = 3 // in each of the two weeks
 export const MIN_FULL_DAYS = 8 // of the 14
+const MIN_GAP_DAYS = 5 // between the two weeks' averages, or a daily wobble looks like a trend
 const STEP_KCAL = 100
 const FASTEST_LOSS = -0.7 // % of body weight a week; faster costs muscle
 const FASTEST_GAIN = 0.25
@@ -25,7 +26,7 @@ export function reviewPeriod(goal: Goal, today: DateKey): Period | null {
 }
 
 export type Verdict =
-  | 'weigh-more' // too few weigh-ins to see a trend
+  | 'weigh-more' // too few weigh-ins, or too close together, to see a trend
   | 'log-more' // the weight is off course, but too little food was logged to say why
   | 'on-track'
   | 'eat-more' // losing fast because the target isn't being reached
@@ -52,7 +53,9 @@ function weightTrend(weeks: [Weight[], Weight[]]) {
     kg: mean(w.map((x) => x.kg)),
     at: mean(w.map((x) => parseKey(x.date).getTime())),
   }))
-  const kgPerWeek = ((b.kg - a.kg) / (b.at - a.at)) * 7 * 86_400_000
+  const gapDays = (b.at - a.at) / 86_400_000
+  if (gapDays < MIN_GAP_DAYS) return null
+  const kgPerWeek = ((b.kg - a.kg) / gapDays) * 7
   return { kgPerWeek, pct: (kgPerWeek / a.kg) * 100, kg: b.kg }
 }
 

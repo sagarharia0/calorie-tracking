@@ -157,3 +157,16 @@ it('saves under the new day when left open overnight', async () => {
     vi.useRealTimers()
   }
 })
+
+it('locks the form while a slow save finishes, so the next entry is safe', async () => {
+  let finish = () => {}
+  h.saveWeight.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+  open('/weight')
+  const kg = screen.getByLabelText('Weight in kg')
+  const date = screen.getByLabelText('Date')
+  fireEvent.change(kg, { target: { value: '75' } })
+  click('Save')
+  expect([kg, date].map((el) => (el as HTMLInputElement).disabled)).toEqual([true, true])
+  await act(async () => finish())
+  expect([kg, date].map((el) => (el as HTMLInputElement).disabled)).toEqual([false, false])
+})

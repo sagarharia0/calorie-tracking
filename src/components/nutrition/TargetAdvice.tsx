@@ -94,7 +94,9 @@ function ReviewCard({ review, goal }: { review: Review; goal: Goal }) {
       ? 'Your weight held steady.'
       : `Your weight went ${kgPerWeek < 0 ? 'down' : 'up'} about ${Math.abs(kgPerWeek).toFixed(1)} kg a week.`
   const advice = {
-    'weigh-more': `Not enough weigh-ins to see a trend: ${weighIns[0]} in the first week and ${weighIns[1]} in the second. Aim for at least ${MIN_WEIGH_INS} each week.`,
+    'weigh-more': Math.min(...weighIns) >= MIN_WEIGH_INS
+      ? 'Your weigh-ins were too close together to see a trend. Spread them across each week.'
+      : `Not enough weigh-ins to see a trend: ${weighIns[0]} in the first week and ${weighIns[1]} in the second. Aim for at least ${MIN_WEIGH_INS} each week.`,
     'log-more': `${kgPerWeek !== null && kgPerWeek < 0 ? "That's faster than is good for muscle, so eat up to your target." : "That's more than planned."} Only ${food.fullDays} full ${food.fullDays === 1 ? 'day' : 'days'} of food logged, and it takes ${MIN_FULL_DAYS} to say whether the target should change.`,
     'on-track': "That's a good pace for building muscle first and losing fat second. Keep your target.",
     'eat-more': `That's faster than is good for muscle. You averaged ${food.kcal && kcal(food.kcal)}, under your target of ${food.kcalGoal && kcal(food.kcalGoal)}, so eat up to it rather than changing it.`,

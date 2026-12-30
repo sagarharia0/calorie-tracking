@@ -132,6 +132,15 @@ describe('review', () => {
     expect(review(0.5, 2200, { fullDays: 7 })).toMatchObject({ verdict: 'log-more', food: { fullDays: 7, leftOut: 7, kcal: 2200 } })
     expect(review(0.5, 2200, { fullDays: 8 }).verdict).toBe('lower')
   })
+  it('sees no trend in weigh-ins bunched around the middle', () => {
+    const weighedOn = (dates: number[], change: number) => reviewGoal({
+      goals: [goal(start)],
+      weights: dates.map((n) => ({ date: addDays(start, n), kg: n < 7 ? 75 : 75 + change })),
+      days: run(start, 14, (d) => day(d, 2200)), trainingDays: 3, today,
+    })
+    expect(weighedOn([4, 5, 6, 7, 8, 9], 0.2)).toMatchObject({ verdict: 'weigh-more', weighIns: [3, 3], target: null })
+    expect(weighedOn([0, 2, 4, 7, 9, 11], 0.1)).toMatchObject({ verdict: 'on-track' })
+  })
   it('starts again when the goal changes', () => {
     expect(reviewGoal({
       goals: [goal('2026-01-10'), goal(start)], weights: [], days: [], trainingDays: 3, today,
