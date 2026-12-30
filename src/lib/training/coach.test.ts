@@ -109,6 +109,10 @@ describe('stalled', () => {
     expect(adviceFor(drop, 'bench-press')?.text).toContain('rest a minute longer')
     expect(adviceFor(flat('0', 6), 'bench-press')?.text).toContain('Swap it for Incline dumbbell press')
   })
+  it('never suggests swapping to something that hurt, however long ago', () => {
+    const h = [...flat('0', 6), day(-60, [did('incline-db-press', sets(20, 8), undefined, { hurt: true })])]
+    expect(adviceFor(h, 'bench-press')?.text).toContain('Swap it for Chest press machine')
+  })
   it('joins up presses and triceps', () => {
     const h = history(...[0, 7, 14].map((n) =>
       day(n, [did('bench-press', sets(60, 8, 8), '0'), did('triceps-pushdown', sets(20, 12, 12), '1-2')])))
@@ -292,6 +296,12 @@ describe('plan and trends', () => {
     const calves = (hurt: boolean) => day(-40, [did('calf-raise', sets(20, 10), undefined, { hurt })])
     expect(neglectedMuscles(history(calves(true), ...weeks), today)).toEqual([])
     expect(neglectedMuscles(history(calves(false), ...weeks), today).map((m) => m.muscle)).toEqual(['Calves'])
+  })
+  it("allows for the owner's own exercises", () => {
+    const hackSquat = PLAN.map((d) => ({
+      ...d, exercises: d.exercises.map((e) => (e.id === 'squat' || e.id === 'leg-press' ? { ...e, id: 'custom:hack squat' } : e)),
+    }))
+    expect(neglectedMuscles(history(...[0, 1, 2, 3].flatMap((w) => week(w, hackSquat))), today)).toEqual([])
   })
   it('starts counting from the first complete week', () => {
     const saturday = bench(5, sets(60, 8))

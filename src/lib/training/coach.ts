@@ -56,10 +56,14 @@ function stallAdvice(id: string, ex: Exercise | undefined, { sessions, latest }:
   return say('stalled', start, `Take a lighter week, then build back up.`)
 }
 
-// Exercises stopped because they hurt, so that nothing pushes them.
+// Exercises to avoid pushing: any that hurt since then, or that hurt the last
+// time they were done, however long ago that was.
 const hurtSince = (workouts: Workout[], from: DateKey): Set<string> =>
-  new Set(workouts.filter(isStrength).filter((w) => w.date >= from)
-    .flatMap((w) => w.exercises.filter((e) => e.hurt).map((e) => e.exerciseId)))
+  new Set([
+    ...workouts.filter(isStrength).filter((w) => w.date >= from)
+      .flatMap((w) => w.exercises.filter((e) => e.hurt).map((e) => e.exerciseId)),
+    ...EXERCISES.map((e) => e.id).filter((id) => skipEasyDays(entriesFor(workouts, id)).at(-1)?.hurt),
+  ])
 
 export function adviceFor(workouts: Workout[], exerciseId: string): Advice | null {
   const plateau = plateauFor(exerciseId, entriesFor(workouts, exerciseId))
@@ -267,17 +271,19 @@ export function fourWeekProgress(workouts: Workout[], today: DateKey): { up: num
 export function neglectedMuscles(workouts: Workout[], today: DateKey) {
   const actual = weeklyMuscleSets(workouts, today)
   if (!actual || fullWeeks(workouts, today).weeks < 2) return []
-  // Hurt lately, or not done since it hurt, however long ago that was.
-  const painful = new Set([
-    ...hurtSince(workouts, fullWeeks(workouts, today).from),
-    ...EXERCISES.map((e) => e.id).filter((id) => skipEasyDays(entriesFor(workouts, id)).at(-1)?.hurt),
-  ].flatMap(musclesFor))
+  const { from, to, weeks } = fullWeeks(workouts, today)
+  const painful = new Set([...hurtSince(workouts, from)].flatMap(musclesFor))
+  // Nobody knows what a custom exercise trains, so it might fill the gap.
+  const customSets = workouts.filter(isStrength).filter((w) => w.date >= from && w.date < to)
+    .flatMap((w) => w.exercises).filter((e) => !getExercise(e.exerciseId))
+    .reduce((sum, e) => sum + e.sets.length, 0) / weeks
   const planned = plannedMuscleSets()
   const total = (sets: Record<Muscle, number>) => MUSCLES.reduce((sum, m) => sum + sets[m], 0)
   const overall = total(actual) / total(planned)
   return MUSCLES
     .map((muscle) => ({ muscle, actual: actual[muscle], planned: planned[muscle], share: actual[muscle] / planned[muscle] }))
     .filter((m) => !painful.has(m.muscle)) // stopping for pain isn't skipping
+    .filter((m) => (m.actual + customSets) / m.planned < 0.6)
     .filter((m) => m.share < 0.6 && m.share < overall * 0.75)
     .sort((a, b) => a.share - b.share)
 }
