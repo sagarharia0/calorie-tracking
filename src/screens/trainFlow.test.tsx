@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -102,6 +102,26 @@ it('paces a set, then logs it and starts the rest', () => {
   expect(screen.getByText('In')).toBeTruthy()
   wait(5)
   expect(screen.getByText('Out')).toBeTruthy()
+})
+
+it('logs one set when Log set is double tapped', async () => {
+  // A real browser goes back a moment later, so the button is still there.
+  window.history.replaceState(null, '', '/train')
+  render(<BrowserRouter><AppRoutes /></BrowserRouter>)
+  click('Start workout')
+  type('Lat pulldown set 1 weight in kg', '50')
+  type('Lat pulldown set 1 reps', '1')
+  click('Pace Lat pulldown')
+  vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  click('Start')
+  wait(12)
+  vi.useRealTimers()
+  const log = screen.getByRole('button', { name: 'Log set' })
+  fireEvent.click(log)
+  fireEvent.click(log)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('1 of 16 sets')).toBeTruthy()
+  expect(window.location.pathname).toBe('/train/session')
 })
 
 it('stopping the pacer logs nothing, and a missing weight is asked for', () => {
