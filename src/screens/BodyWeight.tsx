@@ -20,7 +20,9 @@ export default function BodyWeight() {
   const { weights, error } = useWeights()
   const today = todayKey()
   const [kg, setKg] = useState('')
-  const [date, setDate] = useState(today)
+  // Only a date that was picked is kept, so a screen left open overnight moves on.
+  const [picked, setPicked] = useState<DateKey | null>(null)
+  const date = picked ?? today
   const [status, setStatus] = useState<'saving' | 'saved' | 'failed' | null>(null)
   const [shown, setShown] = useState(PAGE)
   if (!user) return null
@@ -43,7 +45,7 @@ export default function BodyWeight() {
     try {
       await saveWeight(user.uid, { date, kg: value })
       setKg('')
-      setDate(today)
+      setPicked(null)
       setStatus('saved')
     } catch {
       setStatus('failed')
@@ -101,7 +103,7 @@ export default function BodyWeight() {
               <span className="section-title">Date</span>
               <input
                 className="input" type="date" max={today} value={date}
-                onChange={(e) => { setDate(e.target.value); setStatus(null) }}
+                onChange={(e) => { setPicked(e.target.value); setStatus(null) }}
               />
             </label>
           </div>

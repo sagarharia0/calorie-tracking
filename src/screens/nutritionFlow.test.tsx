@@ -129,3 +129,31 @@ it('offers the two-week review once, and explains left out days', async () => {
   open('/')
   expect(screen.queryByText('Your two-week food review is ready')).toBeNull()
 })
+
+it('gives one recommendation once a review has a weight trend', () => {
+  h.goals = [{ id: 'g', effectiveFrom: addDays(today, -14), kcal: 2600, carbsPct: 45, proteinPct: 25, fatPct: 30 }]
+  h.weights = fortnight((date) => ({ date, kg: 75 }))
+  open('/goals')
+  expect(screen.getByText(/Keep your target/)).toBeTruthy()
+  expect(screen.queryByRole('region', { name: 'Suggested target' })).toBeNull()
+
+  cleanup()
+  h.weights = h.weights.slice(-2) // no trend yet, so the formula still helps
+  open('/goals')
+  expect(screen.getByText(/Not enough weigh-ins/)).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Suggested target' })).toBeTruthy()
+})
+
+it('saves under the new day when left open overnight', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 5, 23) })
+  try {
+    open('/weight')
+    vi.setSystemTime(new Date(2026, 0, 6, 7))
+    fireEvent.change(screen.getByLabelText('Weight in kg'), { target: { value: '75' } })
+    click('Save')
+    await screen.findByText('Saved.')
+    expect(h.saveWeight).toHaveBeenCalledWith('u1', { date: '2026-01-06', kg: 75 })
+  } finally {
+    vi.useRealTimers()
+  }
+})

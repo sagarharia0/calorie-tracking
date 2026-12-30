@@ -31,7 +31,9 @@ export type Verdict =
   | 'eat-more' // losing fast because the target isn't being reached
   | 'eat-less' // gaining because the target is being passed
   | 'at-lowest' // gaining, but a lower target wouldn't be sensible
+  | 'check-log' // gaining on less than the target, so food is probably missing from the log
   | 'raise'
+  | 'raise-from-eaten' // losing fast even on more than the target, so it was set too low
   | 'lower'
 
 export type Review = {
@@ -40,7 +42,7 @@ export type Review = {
   weighIns: [number, number] // in each week
   kgPerWeek: number | null
   food: FoodAverage
-  target: Split | null // only for raise and lower
+  target: Split | null // only when a change is suggested
 }
 
 // % change a week is judged on, and kg is shown.
@@ -88,8 +90,13 @@ export function reviewGoal({ goals, weights, days, trainingDays, today }: {
 
   // Moving the target only helps if it's being followed.
   const off = food.kcal / food.kcalGoal - 1
-  if (losingFast) return off < -NEAR_TARGET ? result('eat-more') : result('raise', goal.kcal + STEP_KCAL)
+  if (losingFast) {
+    if (off < -NEAR_TARGET) return result('eat-more')
+    if (off > NEAR_TARGET) return result('raise-from-eaten', Math.round(food.kcal / 50) * 50 + STEP_KCAL)
+    return result('raise', goal.kcal + STEP_KCAL)
+  }
   if (off > NEAR_TARGET) return result('eat-less')
+  if (off < -NEAR_TARGET) return result('check-log')
   const next = Math.max(goal.kcal - STEP_KCAL, lowestKcal(trend.kg, trainingDays))
   return next < goal.kcal ? result('lower', next) : result('at-lowest')
 }

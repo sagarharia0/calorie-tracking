@@ -116,6 +116,10 @@ describe('review', () => {
   it("doesn't move a target that isn't being followed", () => {
     expect(review(-1, 1800)).toMatchObject({ verdict: 'eat-more', target: null })
     expect(review(0.5, 2600)).toMatchObject({ verdict: 'eat-less', target: null })
+    expect(review(0.5, 1900)).toMatchObject({ verdict: 'check-log', target: null })
+  })
+  it('never suggests eating less than now to someone losing fast', () => {
+    expect(review(-1, 2600)).toMatchObject({ verdict: 'raise-from-eaten', target: { kcal: 2700 } })
   })
   it('never goes below a sensible amount', () => {
     const lowest = lowestKcal(75.5, 3)

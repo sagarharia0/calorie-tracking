@@ -45,8 +45,9 @@ export function TargetAdvice({ goals, weights }: { goals: Goal[]; weights: Weigh
   if (!days || !workouts) return null
 
   const kg = currentWeight(weights, today)
-  // Once a suggestion has been taken, reviews adjust it from real results.
-  const start = kg !== null && !review?.target && !goals.some((g) => g.suggested)
+  // Real results beat the formula, so it's only offered until a review has a
+  // weight trend to go on, or a suggestion has been taken.
+  const start = kg !== null && (!review || review.verdict === 'weigh-more') && !goals.some((g) => g.suggested)
     ? startingTarget(kg, training.perWeek)
     : null
   const fits = !!start && !!goal && isClose(goal, start)
@@ -99,6 +100,8 @@ function ReviewCard({ review, goal }: { review: Review; goal: Goal }) {
     'eat-more': `That's faster than is good for muscle. You averaged ${food.kcal && kcal(food.kcal)}, under your target of ${food.kcalGoal && kcal(food.kcalGoal)}, so eat up to it rather than changing it.`,
     'eat-less': `You averaged ${food.kcal && kcal(food.kcal)}, over your target of ${food.kcalGoal && kcal(food.kcalGoal)}. The target is fine, so aim to hit it.`,
     'at-lowest': 'Your target is already about as low as is sensible, so keep it. Another training day would help more.',
+    'check-log': `You averaged ${food.kcal && kcal(food.kcal)}, under your target of ${food.kcalGoal && kcal(food.kcalGoal)}, so some food is probably missing from your log. Check that before changing your target.`,
+    'raise-from-eaten': `That's faster than is good for muscle, even though you averaged ${food.kcal && kcal(food.kcal)}, over your target of ${food.kcalGoal && kcal(food.kcalGoal)}. The target is too low, so eat a little more than you have been.`,
     raise: "That's faster than is good for muscle, and you've been hitting your target. Eat a little more.",
     lower: "You've been hitting your target, so trim it slightly.",
   }[review.verdict]
