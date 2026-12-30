@@ -15,8 +15,8 @@ export type Entry = {
   afterBreak: boolean // first time back after a break from the gym or from this exercise
 }
 
-export const GYM_BREAK_DAYS = 10
-export const EXERCISE_BREAK_DAYS = 21
+const GYM_BREAK_DAYS = 10
+const EXERCISE_BREAK_DAYS = 21
 
 export const daysBetween = (from: DateKey, to: DateKey): number =>
   Math.round((parseKey(to).getTime() - parseKey(from).getTime()) / 86_400_000)
@@ -46,6 +46,20 @@ export function entriesFor(workouts: Workout[], exerciseId: string): Entry[] {
     gymBreak = false
   }
   return entries
+}
+
+// Whether doing this exercise today would be the first time back after a break,
+// by the same rules as afterBreak. Cardio in between doesn't end a gym break.
+export function isBackAfterBreak(workouts: Workout[], exerciseId: string, today: DateKey): boolean {
+  let next = today
+  for (const w of workouts.filter(isStrength)) {
+    if (daysBetween(w.date, next) >= GYM_BREAK_DAYS) return true
+    next = w.date
+    if (w.exercises.some((e) => e.exerciseId === exerciseId && (e.sets.length > 0 || e.hurt))) {
+      return daysBetween(w.date, today) >= EXERCISE_BREAK_DAYS
+    }
+  }
+  return false // never done
 }
 
 // ─── Better, the same or lighter? ───────────────────────────────

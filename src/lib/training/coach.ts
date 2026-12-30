@@ -3,7 +3,7 @@ import type { DateKey, Workout, WorkoutSet } from '../../types/firestore'
 import { MUSCLES, fullWeeks, musclesFor, plannedMuscleSets, weeklyMuscleSets, type Muscle } from './muscles'
 import { EXERCISES, alternativesFor, getExercise, type Exercise, type SwapGroup } from './plan'
 import { WEEKLY_GOAL, isStrength, lastSetsFor, nextTarget, weekProgress, type Target } from './progress'
-import { EXERCISE_BREAK_DAYS, GYM_BREAK_DAYS, compareSets, daysBetween, entriesFor, plateauFor, skipEasyDays, strength, topSets, type Entry, type Plateau, type Score } from './score'
+import { compareSets, daysBetween, entriesFor, isBackAfterBreak, plateauFor, skipEasyDays, strength, topSets, type Entry, type Plateau, type Score } from './score'
 import { exerciseName } from './stats'
 
 const RECENT_DAYS = 28
@@ -14,6 +14,7 @@ export type Advice = {
   kind: 'coasting' | 'stalled'
   text: string // what's happening and one next step
   step: string // just the next step
+  swapTo?: string // the exercise to do instead
   target?: { kg: number; reps: number } // when the step is a different weight or rep count
 }
 
@@ -44,7 +45,7 @@ function stallAdvice(id: string, ex: Exercise | undefined, { sessions, latest }:
   const canGoLighter = !!ex && load > lighterBy
 
   if (swap && (sessions >= LONG_STALL || !canGoLighter)) {
-    return say('stalled', start, `Swap it for ${swap.name} for a few weeks.`)
+    return { ...say('stalled', start, `Swap it for ${swap.name} for a few weeks.`), swapTo: swap.id }
   }
   if (reps.length >= 3 && reps[reps.length - 1] <= reps[0] * 0.7) {
     return say('stalled', start, `Your later sets drop off, so rest a minute longer between them.`)
@@ -65,11 +66,17 @@ const hurtSince = (workouts: Workout[], from: DateKey): Set<string> =>
     ...EXERCISES.map((e) => e.id).filter((id) => skipEasyDays(entriesFor(workouts, id)).at(-1)?.hurt),
   ])
 
-export function adviceFor(workouts: Workout[], exerciseId: string): Advice | null {
+// Null once it's out of date: after a break, or when the swap has been made.
+export function adviceFor(workouts: Workout[], exerciseId: string, today: DateKey): Advice | null {
+  if (isBackAfterBreak(workouts, exerciseId, today)) return null
   const plateau = plateauFor(exerciseId, entriesFor(workouts, exerciseId))
   if (!plateau) return null
   const ex = getExercise(exerciseId)
-  return plateau.kind === 'coasting' ? coastingAdvice(exerciseId, ex, plateau) : stallAdvice(exerciseId, ex, plateau, hurtSince(workouts, addDays(plateau.latest.date, -RECENT_DAYS)))
+  if (plateau.kind === 'coasting') return coastingAdvice(exerciseId, ex, plateau)
+  const since = plateau.latest.date
+  const advice = stallAdvice(exerciseId, ex, plateau, hurtSince(workouts, addDays(since, -RECENT_DAYS)))
+  const swapped = advice.swapTo && entriesFor(workouts, advice.swapTo).some((e) => e.date > since)
+  return swapped ? null : advice
 }
 
 // ─── A first weight, from a similar exercise ────────────────────
@@ -149,16 +156,14 @@ export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[
     }
   }
   // After a break, earlier advice is out of date and nothing goes up.
-  const away = !!lastDone &&
-    (daysBetween(newest, today) >= GYM_BREAK_DAYS || daysBetween(lastDone.date, today) >= EXERCISE_BREAK_DAYS)
-  if (away && usual && target.kg !== null) {
+  if (lastDone && isBackAfterBreak(workouts, ex.id, today) && usual && target.kg !== null) {
     return {
       kg: Math.min(target.kg, topSets(ex.id, usual).load),
       reps: fill(ex.reps[0]),
       note: 'First time back after a break. Start here or lighter, then build up.',
     }
   }
-  const advice = adviceFor(workouts, ex.id)
+  const advice = adviceFor(workouts, ex.id, today)
   if (!advice) return target
   return advice.target
     ? { kg: advice.target.kg, reps: fill(advice.target.reps), note: advice.text }
@@ -204,7 +209,7 @@ function recentExercises(workouts: Workout[], today: DateKey): string[] {
 export function findingsFor(workouts: Workout[], today: DateKey): Finding[] {
   const findings: Finding[] = []
   const advice = recentExercises(workouts, today).flatMap((id) => {
-    const a = adviceFor(workouts, id)
+    const a = adviceFor(workouts, id, today)
     return a ? [{ id, name: exerciseName(id, workouts), ...a }] : []
   })
   const stalled = advice.filter((a) => a.kind === 'stalled')

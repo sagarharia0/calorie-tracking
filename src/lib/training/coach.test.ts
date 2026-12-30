@@ -4,7 +4,7 @@ import { checkNote } from '../../../functions/src/checkNote'
 import type { RepsLeft, StrengthWorkout, Workout, WorkoutExercise, WorkoutSet } from '../../types/firestore'
 import { addDays } from '../dateKey'
 import {
-  adviceFor, coachedTarget as targetOn, consistency, factsFor, findingsFor, fourWeekProgress, guessFromSimilar, neglectedMuscles,
+  adviceFor as adviceOn, coachedTarget as targetOn, consistency, factsFor, findingsFor, fourWeekProgress, guessFromSimilar, neglectedMuscles,
 } from './coach'
 import { plannedMuscleSets, weeklyMuscleSets } from './muscles'
 import { PLAN, estimateMinutes, getExercise, type Exercise } from './plan'
@@ -27,6 +27,7 @@ const history = (...ws: StrengthWorkout[]): Workout[] => ws.toReversed()
 const latestScore = (h: Workout[]) => scoreWorkout(h, h[0].id)
 // As if training again on the day of the last workout, unless told otherwise.
 const coachedTarget = (ex: Exercise, count: number, h: Workout[], today = h[0].date) => targetOn(ex, count, h, today)
+const adviceFor = (h: Workout[], id: string, today = h[0].date) => adviceOn(h, id, today)
 const pointsFor = (h: Workout[], key: string) => latestScore(h)?.parts.find((p) => p.key === key)?.points
 
 describe('comparing two sessions', () => {
@@ -158,6 +159,23 @@ describe('returning after a break', () => {
     expect(back([bench(0, sets(60, 10, 10, 10))], 10).kg).toBe(60) // it would have gone up
     const swapped = [21, 28, 35].map((n) => day(35 + n, [did('incline-db-press', sets(20, 8))])).toReversed()
     expect(back([...swapped, ...flat('0', 6)], 2).note).not.toContain('Swap')
+  })
+  it('covers the second workout back, and cardio during the break', () => {
+    const squat = getExercise('squat')!
+    const topped = day(0, [did('squat', sets(60, 10, 10, 10))])
+    const other = (n: number) => day(n, [did('lat-pulldown', sets(50, 8))])
+    const run: Workout = { id: 'run', kind: 'cardio', name: 'Run', date: addDays(START, 11), startedAt: ts, minutes: 30 }
+    expect(coachedTarget(squat, 3, history(topped, other(2)), addDays(START, 7)).kg).toBe(62.5)
+    expect(coachedTarget(squat, 3, history(topped, other(2), other(12)), addDays(START, 14)).kg).toBe(60)
+    expect(coachedTarget(squat, 3, [run, ...history(topped, other(2))], addDays(START, 12)).kg).toBe(60)
+  })
+  it('drops old advice from the coach card too', () => {
+    const titles = (h: Workout[], n: number) => findingsFor(h, addDays(START, n)).map((f) => f.title).join()
+    expect(titles(flat('3-4'), 16)).toContain('Bench press')
+    expect(titles(flat('3-4'), 26)).not.toContain('Bench press')
+    const swapped = [day(42, [did('incline-db-press', sets(20, 8))]), ...flat('0', 6)]
+    expect(titles(flat('0', 6), 42)).toContain('Bench press')
+    expect(titles(swapped, 43)).not.toContain('Bench press')
   })
   it('does not call a first proper session lighter', () => {
     const h = history(bench(0, sets(30, 8), undefined, { easy: true }), bench(7, sets(60, 8, 8, 8), '1-2'))
