@@ -32,7 +32,14 @@ export type Goal = {
   proteinPct: number
   fatPct: number
   weeklyUnitsTarget?: number // optional alcohol target; NHS default 14
+  suggested?: boolean // accepted from a suggestion, rather than typed in
+  createdAt?: Timestamp // missing on older goals; settles two goals from the same day
 }
+
+// ─── Body weight ────────────────────────────────────────────────
+
+// One a day, stored under its date, so weighing again replaces it.
+export type Weight = { date: DateKey; kg: number }
 
 // ─── Label ──────────────────────────────────────────────────────
 

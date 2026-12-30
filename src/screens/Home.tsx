@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { WeightRow } from '../components/nutrition/WeightRow'
 import { Icon, type IconName } from '../components/ui/Icon'
 import { Logo } from '../components/ui/Logo'
 import { MacroBar } from '../components/ui/MacroBar'
@@ -11,6 +12,11 @@ import { DayLabelsPicker } from '../components/forms/DayLabelsPicker'
 import { useDay } from '../hooks/useDay'
 import { useActiveGoal } from '../hooks/useActiveGoal'
 import { useLast7Days } from '../hooks/useLast7Days'
+import { useWeights } from '../hooks/useWeights'
+import { useAuth } from '../contexts/AuthContext'
+import { reviewPeriod } from '../lib/nutrition/review'
+import { reviewSeen } from '../lib/nutrition/reviewSeen'
+import { weightsBetween } from '../lib/nutrition/weight'
 import { addDays, parseKey, todayKey, formatShortDate } from '../lib/dateKey'
 import { gramsFromGoal } from '../lib/macros'
 import type { Meal, MealItem, MealType } from '../types/firestore'
@@ -70,6 +76,14 @@ export default function Home() {
   const { day, meals, loading } = useDay(today)
   const { goal } = useActiveGoal(today)
   const { days: weekBundles } = useLast7Days(today)
+
+  const { user } = useAuth()
+  const { weights } = useWeights()
+
+  // Only for a fortnight with weigh-ins, so it never nags anyone not using it.
+  const period = goal && reviewPeriod(goal, today)
+  const reviewReady = !!user && !!period && weightsBetween(weights ?? [], period.from, period.to).length > 0
+    && reviewSeen(user.uid) !== period.to
 
   // Goal: derive grams from live Goal (kcal + percentages). Fallback while loading.
   const goalKcal = goal?.kcal ?? 2200
@@ -140,6 +154,17 @@ export default function Home() {
         <div style={{ marginBottom: 14 }}>
           <DayLabelsPicker dateKey={today} appliedIds={day?.labelIds ?? []} compact />
         </div>
+
+        {reviewReady && (
+          <button
+            onClick={() => navigate('/goals')}
+            className="card row spread"
+            style={{ width: '100%', marginBottom: 14, padding: '14px 18px', cursor: 'pointer', font: 'inherit', color: 'var(--accent)', background: 'var(--accent-2)', fontWeight: 700 }}
+          >
+            Your two-week food review is ready
+            <Icon name="forward" size={16} />
+          </button>
+        )}
 
         <div className="card" style={{ marginBottom: 14, padding: 20 }}>
           <div className="row spread aic" style={{ marginBottom: 14, gap: 8 }}>
@@ -219,6 +244,7 @@ export default function Home() {
             What I have in
             <Icon name="forward" size={16} color="var(--ink-3)" />
           </button>
+          <WeightRow weights={weights} />
         </div>
       </div>
 

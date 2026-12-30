@@ -20,6 +20,9 @@ export function addDays(key: DateKey, n: number): DateKey {
   return dateKey(d)
 }
 
+export const daysBetween = (from: DateKey, to: DateKey): number =>
+  Math.round((parseKey(to).getTime() - parseKey(from).getTime()) / 86_400_000) // rounded for clock changes
+
 // Display formatters. en-GB locale gives the British "Sun, 4 May" / "Sunday, 4 May"
 // ordering (day before month) — matches the design and what the user expects.
 // URLs and stored DateKey values stay YYYY-MM-DD; these helpers are for UI only.

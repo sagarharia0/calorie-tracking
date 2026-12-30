@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { formatPastDate } from '../../lib/dateKey'
 import { formatSet } from '../../lib/training/session'
 import { exerciseHistory, metricsFor } from '../../lib/training/stats'
@@ -8,7 +8,11 @@ import { ProgressChart } from './ProgressChart'
 const PAGE = 20
 
 // The charts and every session for one exercise.
-export function ExerciseProgress({ exerciseId, workouts }: { exerciseId: string; workouts: Workout[] }) {
+export function ExerciseProgress({ exerciseId, workouts, children }: {
+  exerciseId: string
+  workouts: Workout[]
+  children?: ReactNode // goes between the charts and the sessions
+}) {
   const [shown, setShown] = useState(PAGE)
   const history = useMemo(() => exerciseHistory(workouts, exerciseId), [workouts, exerciseId])
   const metrics = metricsFor(exerciseId, history).filter((m) => m.points.length > 0)
@@ -25,6 +29,7 @@ export function ExerciseProgress({ exerciseId, workouts }: { exerciseId: string;
         </div>
       )}
       {metrics.map((m) => <ProgressChart key={m.title} {...m} />)}
+      {children}
       <div>
         <div className="section-title" style={{ margin: '6px 4px 8px' }}>
           {history.length} {history.length === 1 ? 'session' : 'sessions'}

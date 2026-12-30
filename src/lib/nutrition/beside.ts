@@ -1,0 +1,98 @@
+import { addDays, daysBetween } from '../dateKey'
+import { weekStart } from '../training/progress'
+import { exerciseHistory, metricsFor } from '../training/stats'
+import type { DateKey, Day, Goal, Weight, Workout } from '../../types/firestore'
+import { averageFood, type FoodAverage } from './food'
+import { mean, round1, weightsBetween } from './weight'
+
+export const MIN_DAYS_A_WEEK = 4 // full days before a week's average means much
+export const MIN_WEEKS = 8
+const LONGEST_GAP_WEEKS = 3 // after a longer break the change says little about food
+const PROTEIN_GAP_G = 10
+
+export type Week = {
+  start: DateKey // Monday
+  best: number
+  food: FoodAverage
+  bodyKg: number | null
+}
+
+export type Beside = { title: string; unit: 'kg' | 'reps'; weeks: Week[]; leftOut: number }
+
+// Food and body weight for each week this exercise was done, oldest first. Easy
+// days are skipped, as they were meant to be light.
+export function besideFood({ exerciseId, workouts, days, goals, weights, today }: {
+  exerciseId: string
+  workouts: Workout[]
+  days: Day[]
+  goals: Goal[]
+  weights: Weight[]
+  today: DateKey
+}): Beside | null {
+  const history = exerciseHistory(workouts.filter((w) => w.kind !== 'strength' || !w.easy), exerciseId)
+  const metric = metricsFor(exerciseId, history).find((m) => m.points.length > 0)
+  if (!metric) return null
+
+  const best = new Map<DateKey, number>()
+  for (const p of metric.points) {
+    const start = weekStart(p.date)
+    best.set(start, Math.max(best.get(start) ?? -Infinity, p.value))
+  }
+  const weeks = [...best].map(([start, value]): Week => {
+    const end = addDays(start, 6)
+    const weighIns = weightsBetween(weights, start, end)
+    return {
+      start,
+      best: value,
+      food: averageFood(days.filter((d) => d.date >= start && d.date <= end), goals, today),
+      bodyKg: weighIns.length > 0 ? round1(mean(weighIns.map((w) => w.kg))) : null,
+    }
+  })
+  return {
+    title: metric.title,
+    unit: metric.unit,
+    weeks,
+    leftOut: weeks.reduce((n, w) => n + w.food.leftOut, 0),
+  }
+}
+
+export const hasEnoughFood = (w: Week): boolean => w.food.fullDays >= MIN_DAYS_A_WEEK
+
+type Half = { weeks: number; protein: number; change: number }
+
+export type Comparison =
+  | { kind: 'more-weeks'; have: number }
+  | { kind: 'same-protein'; protein: number }
+  | { kind: 'compared'; high: Half; low: Half; better: 'high' | 'low' | 'neither' }
+
+// Splits the weeks into higher and lower protein, and compares how the lift
+// moved in each. It uses the change since last time, not the level: lifts
+// climb over months anyway, which would flatter whichever weeks came later.
+export function compareProtein(weeks: Week[], today: DateKey): Comparison {
+  const usable = weeks.flatMap((w, i) => {
+    const before = weeks[i - 1]
+    if (!before || !hasEnoughFood(w) || w.food.protein === null || addDays(w.start, 7) > today) return []
+    const gap = daysBetween(before.start, w.start) / 7
+    return gap > LONGEST_GAP_WEEKS ? [] : [{ protein: w.food.protein, change: (w.best - before.best) / gap }]
+  })
+  if (usable.length < MIN_WEEKS) return { kind: 'more-weeks', have: usable.length }
+
+  const sorted = usable.toSorted((a, b) => a.protein - b.protein)
+  const size = Math.floor(sorted.length / 2) // an odd one out in the middle is left out
+  const half = (part: typeof usable): Half => ({
+    weeks: part.length,
+    protein: Math.round(mean(part.map((w) => w.protein))),
+    change: mean(part.map((w) => w.change)),
+  })
+  const low = half(sorted.slice(0, size))
+  const high = half(sorted.slice(-size))
+  if (high.protein - low.protein < PROTEIN_GAP_G) {
+    return { kind: 'same-protein', protein: Math.round(mean(sorted.map((w) => w.protein))) }
+  }
+  const difference = high.change - low.change
+  const tooSmall = Math.max(0.1, mean(weeks.map((w) => w.best)) * 0.0025)
+  return {
+    kind: 'compared', high, low,
+    better: Math.abs(difference) < tooSmall ? 'neither' : difference > 0 ? 'high' : 'low',
+  }
+}

@@ -1,5 +1,5 @@
 import {
-  doc, getDoc, setDoc, updateDoc, onSnapshot, type DocumentData, type Unsubscribe,
+  collection, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, where, type DocumentData, type Unsubscribe,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import {
@@ -47,4 +47,15 @@ export function subscribeToDay(
   return onSnapshot(dayRef(uid, dateKey), (snap) => {
     cb(snap.exists() ? toDay(snap.id, snap.data()) : null)
   })
+}
+
+// Every day from a date onwards, oldest first. Days nothing was logged on are missing.
+export function subscribeToDays(
+  uid: string, from: DateKey, cb: (days: Day[]) => void, onError: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'users', uid, 'days'), where('date', '>=', from), orderBy('date')),
+    (snap) => cb(snap.docs.map((d) => toDay(d.id, d.data()))),
+    onError,
+  )
 }
