@@ -94,6 +94,43 @@ export async function suggestFoods(input: SuggestFoodsInput): Promise<SuggestFoo
   return res.data
 }
 
+// ─── readPurchase ──────────────────────────────────────────────
+// Mirrored from functions/src/readPurchase.ts.
+
+export type ReadProduct = {
+  name: string
+  packs: number
+  packSize: number
+  unit: 'g' | 'ml'
+  sizeEstimated: boolean
+  portion: number
+  pricePence?: number
+  savedName?: string // the saved food it is, if any
+  suits: Diet[]
+  per100g: { kcal: number; c_g: number; p_g: number; f_g: number } // an estimate
+}
+
+export type ReadPurchaseInput = {
+  images: string[] // base64 JPEG, in reading order
+  savedFoods?: string[]
+}
+
+export type ReadPurchaseOutput = {
+  products: ReadProduct[]
+  date?: string // YYYY-MM-DD, when shown
+}
+
+const readPurchaseCallable = httpsCallable<ReadPurchaseInput, ReadPurchaseOutput>(
+  functions,
+  'readPurchase',
+  { timeout: 180_000 },
+)
+
+export async function readPurchase(input: ReadPurchaseInput): Promise<ReadPurchaseOutput> {
+  const res = await readPurchaseCallable(input)
+  return res.data
+}
+
 // ─── insightSummary ────────────────────────────────────────────
 // Mirrored from functions/src/insightSummary.ts.
 

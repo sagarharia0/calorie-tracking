@@ -9,6 +9,7 @@ import { addMeal, deleteMeal, getMeal, updateMeal } from '../lib/repo/meals'
 import { addFood, bumpFoodUse, listFoods, newFoodId } from '../lib/repo/foods'
 import { settleWrite } from '../lib/repo/settleWrite'
 import { findSavedFood, matchesSaved, portionFor } from '../lib/foodLibrary'
+import { defaultMealTypeForNow } from '../lib/mealType'
 import { useFoods } from '../hooks/useFoods'
 import { todayKey, formatShortDate } from '../lib/dateKey'
 import type { AmountUnit, Food, Meal, MealItem, MealType } from '../types/firestore'
@@ -32,6 +33,10 @@ type ItemDraft = {
   p_g: string
   f_g: string
   foodId?: string
+  // Where a logged item came from in "What I have in". Never changed while
+  // editing: `swapped` says whether a different food is picked right now.
+  stock?: { pantryId: string; amount: number; foodId?: string; linkedFoodId?: string; name: string }
+  swapped?: boolean
   barcode?: string
   saveAsFood: boolean
 }
@@ -82,6 +87,9 @@ const itemToDraft = (it: MealItem): ItemDraft => ({
   p_g: String(it.p_g),
   f_g: String(it.f_g),
   foodId: it.foodId,
+  stock: it.pantryId
+    ? { pantryId: it.pantryId, amount: it.pantryAmount ?? 0, foodId: it.pantryFoodId, linkedFoodId: it.foodId, name: it.name }
+    : undefined,
   barcode: it.barcode,
   saveAsFood: false,
 })
@@ -97,16 +105,6 @@ const toNum = (s: string) => {
 
 // Round to 1 decimal place; Firestore is fine with floats but keeps the doc readable.
 const round1 = (n: number) => Math.round(n * 10) / 10
-
-// Time-of-day → most likely meal type. Used to pre-select the meal-type pill
-// when AddMeal opens (especially relevant for the scanner-first flow).
-function defaultMealTypeForNow(): MealType {
-  const h = new Date().getHours()
-  if (h >= 5 && h < 11) return 'Breakfast'
-  if (h >= 11 && h < 15) return 'Lunch'
-  if (h >= 17 && h < 21) return 'Dinner'
-  return 'Snack'
-}
 
 export default function AddMeal() {
   const { user } = useAuth()
@@ -179,9 +177,15 @@ export default function AddMeal() {
 
   // Editing the name detaches the row from its picked food (if any) — the food
   // was a prefill source, not a binding. Macro/amount edits keep the link, so
-  // useCount still bumps when user saves with a tweaked amount.
+  // useCount still bumps when user saves with a tweaked amount. A rename also keeps
+  // the stock link: it's still the same food out of the cupboard.
   const onNameChange = (idx: number, name: string) =>
-    updateItem(idx, { name, foodId: undefined })
+    updateItem(idx, {
+      name,
+      foodId: undefined,
+      // Typing the original name back undoes a wrong pick.
+      ...(name.trim() === items[idx].stock?.name ? { swapped: false } : {}),
+    })
 
   const onPickFood = (idx: number, f: Food) => {
     const current = items[idx]
@@ -196,6 +200,8 @@ export default function AddMeal() {
       f_g: String(p.f_g),
       barcode: f.barcode,
       foodId: f.id,
+      // A renamed item may since have been saved as a food of its own.
+      swapped: f.id !== current.stock?.foodId && f.id !== current.stock?.linkedFoodId,
       saveAsFood: false,
     })
     setFocusIdx(null)
@@ -256,6 +262,14 @@ export default function AddMeal() {
           p_g: toInt(draft.p_g),
           f_g: toInt(draft.f_g),
           ...(draft.barcode ? { barcode: draft.barcode } : {}),
+          // Servings can't be turned into grams, so the amount taken stays as it was.
+          ...(draft.stock && !draft.swapped
+            ? {
+                pantryId: draft.stock.pantryId,
+                ...(draft.stock.foodId ? { pantryFoodId: draft.stock.foodId } : {}),
+                pantryAmount: draft.unit === 'serving' ? draft.stock.amount : Math.round(amt),
+              }
+            : {}),
         }
         if (draft.foodId) {
           itemsToWrite.push({ ...base, foodId: draft.foodId })
@@ -287,7 +301,10 @@ export default function AddMeal() {
               ...(saved.barcode ? {} : barcode),
               ...(matchesSaved(saved, amt, base)
                 ? {}
-                : { per100g: { ...saved.per100g, ...per100g } }),
+                : {
+                    per100g: { ...saved.per100g, ...per100g },
+                    ...(saved.estimated ? { estimated: false } : {}),
+                  }),
             }
             foodWrites.push(() => bumpFoodUse(user.uid, saved.id, changes))
             itemsToWrite.push({ ...base, foodId: saved.id })

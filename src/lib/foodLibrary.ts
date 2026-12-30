@@ -7,7 +7,7 @@ import type { AmountUnit, Food, FoodPer100g } from '../types/firestore'
 type Macros4 = { kcal: number; c_g: number; p_g: number; f_g: number }
 type Identity = { name: string; barcode?: string }
 
-const words = (s: string): string[] =>
+export const words = (s: string): string[] =>
   s
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
@@ -62,7 +62,7 @@ export function uniqueFoods(foods: Food[]): Food[] {
 }
 
 // Counts a swapped pair of neighbouring letters as one typo.
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) =>
     Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
   )
@@ -109,7 +109,7 @@ export function searchFoods(foods: Food[], query: string, n: number): Food[] {
     .map((r) => r.food)
 }
 
-const scale = (p: FoodPer100g, factor: number): Macros4 => ({
+export const scale = (p: FoodPer100g, factor: number): Macros4 => ({
   kcal: Math.round(p.kcal * factor),
   c_g: Math.round(p.c_g * factor),
   p_g: Math.round(p.p_g * factor),

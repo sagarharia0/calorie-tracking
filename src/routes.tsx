@@ -14,6 +14,8 @@ import GoodFoods from './screens/GoodFoods'
 import Train from './screens/Train'
 import TrainSession from './screens/TrainSession'
 import TrainCardio from './screens/TrainCardio'
+import WhatsIn from './screens/WhatsIn'
+import AddPurchase from './screens/AddPurchase'
 import TrainExercise from './screens/TrainExercise'
 import ImportStrong from './screens/ImportStrong'
 import { Screen } from './components/ui/Screen'
@@ -63,6 +65,8 @@ export function AppRoutes() {
       <Route path="/scanner" element={<Scanner />} />
       <Route path="/swaps/:date/:mealId/:itemIdx" element={<Swaps />} />
       <Route path="/good-foods" element={<GoodFoods />} />
+      <Route path="/whats-in" element={<WhatsIn />} />
+      <Route path="/whats-in/add" element={<AddPurchase />} />
       <Route path="/train" element={<Train />} />
       <Route path="/train/session" element={<TrainSession />} />
       <Route path="/train/cardio" element={<TrainCardio />} />

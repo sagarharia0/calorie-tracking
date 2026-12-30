@@ -211,6 +211,14 @@ export default function Home() {
             </span>
             <span style={{ fontSize: 11, color: 'var(--ink-4)', fontWeight: 600 }}>OPTIONAL</span>
           </button>
+          <button
+            onClick={() => navigate('/whats-in')}
+            className="card row spread"
+            style={{ padding: '14px 18px', cursor: 'pointer', font: 'inherit', color: 'var(--ink-2)', fontWeight: 600 }}
+          >
+            What I have in
+            <Icon name="forward" size={16} color="var(--ink-3)" />
+          </button>
         </div>
       </div>
 
