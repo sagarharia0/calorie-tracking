@@ -3,7 +3,7 @@ import type { Cues, Tempo } from './plan'
 // Where the pacer is at a given moment. Everything is worked out from the time
 // since the start, so a slow or paused screen can't make it drift.
 
-export type PhaseKind = 'count' | 'breathe' | 'brace' | 'lower' | 'lift'
+export type PhaseKind = 'count' | 'breathe' | 'brace' | 'lower' | 'lift' | 'turn' | 'settle'
 
 type Phase = {
   kind: PhaseKind
@@ -43,15 +43,33 @@ export function buildPhases(tempo: Tempo, cues: Cues, reps: number): Phase[] {
       ? { kind: 'lower', word: 'Hold', move: cues.lower, rep, sec: tempo.lowerSec, from: 1, to: 1 }
       : { kind: 'lower', word: 'In', move: cues.lower, rep, sec: tempo.lowerSec, from: 0, to: 1 }
 
+  // Lungs stay as the first half of the rep left them.
+  const turn = (rep: number): Phase => {
+    const full = tempo.first === 'lower' ? 1 : 0
+    return tempo.brace
+      ? { kind: 'turn', word: 'Hold', move: 'Stay tight', rep, sec: tempo.turnSec, from: full, to: full }
+      : { kind: 'turn', word: 'Pause', move: 'Stay still', rep, sec: tempo.turnSec, from: full, to: full }
+  }
+  const settle = (rep: number): Phase => {
+    const full = tempo.first === 'lower' ? 0 : 1
+    return { kind: 'settle', word: 'Reset', move: 'Breathe easy', rep, sec: tempo.settleSec, from: full, to: full }
+  }
+
   // Starting with the lift means breathing out first, so take a breath before it.
   if (tempo.first === 'lift' && !tempo.brace) phases.push(breathe(1))
   for (let rep = 1; rep <= reps; rep++) {
     if (tempo.brace) {
       phases.push(breathe(rep), { kind: 'brace', word: 'Brace', move: 'Tighten up', rep, sec: BRACE_SEC, from: 1, to: 1 })
     }
-    phases.push(...(tempo.first === 'lift' ? [lift(rep), lower(rep)] : [lower(rep), lift(rep)]))
+    phases.push(
+      ...(tempo.first === 'lift'
+        ? [lift(rep), turn(rep), lower(rep)]
+        : [lower(rep), turn(rep), lift(rep)]),
+    )
+    // Counted as the next rep, so the number changes while you get ready for it.
+    if (rep < reps) phases.push(settle(rep + 1))
   }
-  return phases
+  return phases.filter((p) => p.sec > 0)
 }
 
 // Null once the last rep is finished.

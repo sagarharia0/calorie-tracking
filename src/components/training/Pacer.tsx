@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNow } from '../../hooks/useNow'
 import { useStoredFlag } from '../../hooks/useStoredFlag'
 import { buildPhases, pacerAt, type PhaseKind } from '../../lib/training/pacer'
-import { tempoFor, type Cues, type Exercise, type Tempo } from '../../lib/training/plan'
+import {
+  LIMITS, clampTime, saveTimes, saveTimesEverywhere, timesFor, type Times,
+} from '../../lib/training/pacerTimes'
+import { EXERCISES, tempoFor, type Cues, type Exercise, type Tempo } from '../../lib/training/plan'
+import { Icon } from '../ui/Icon'
 import { BreathShape } from './BreathShape'
 
 const COLOR: Record<PhaseKind, string> = {
@@ -11,32 +15,50 @@ const COLOR: Record<PhaseKind, string> = {
   brace: 'var(--fat)',
   lower: 'var(--carbs)',
   lift: 'var(--protein)',
+  turn: 'var(--ink-3)',
+  settle: 'var(--ink-3)',
 }
 
-const seconds = (n: number) => `${n} second${n === 1 ? '' : 's'}`
-
-// Each half of the rep in the order you do it, paired with its breath.
-function HowTo({ exercise, tempo }: { exercise: Exercise; tempo: Tempo }) {
-  const lift = { move: exercise.cues.lift, breath: 'breathe out', sec: tempo.liftSec, color: COLOR.lift }
+// Each part of the rep in the order you do it, paired with its breath, with
+// buttons to change how long it lasts.
+function TimesEditor({ exercise, tempo, onChange }: {
+  exercise: Exercise; tempo: Tempo; onChange: (name: keyof Times, sec: number) => void
+}) {
+  const lift = { name: 'liftSec', label: exercise.cues.lift, breath: 'breathe out', color: COLOR.lift } as const
   const lower = {
-    move: exercise.cues.lower,
+    name: 'lowerSec',
+    label: exercise.cues.lower,
     breath: tempo.brace ? 'hold' : 'breathe in',
-    sec: tempo.lowerSec,
     color: tempo.brace ? COLOR.brace : COLOR.lower,
-  }
+  } as const
+  const turn = { name: 'turnSec', label: 'Pause', breath: 'halfway', color: 'var(--ink-4)' } as const
+  const settle = { name: 'settleSec', label: 'Reset', breath: 'between reps', color: 'var(--ink-4)' } as const
+  const rows = tempo.first === 'lift' ? [lift, turn, lower, settle] : [lower, turn, lift, settle]
   return (
-    <div className="col gap-12" style={{ fontSize: 20, fontWeight: 700 }}>
-      {tempo.brace && (
-        <div style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.5 }}>
-          Before each rep, breathe in and brace: tighten your stomach as if someone were about to poke it.
-        </div>
-      )}
-      {(tempo.first === 'lift' ? [lift, lower] : [lower, lift]).map((h) => (
-        <div key={h.move}>
-          {h.move}: <span style={{ color: h.color }}>{h.breath}</span>
-          <div style={{ fontSize: 14, fontWeight: 500, opacity: 0.75 }}>{seconds(h.sec)}</div>
-        </div>
-      ))}
+    <div className="col gap-8">
+      {rows.map(({ name, label, breath, color }) => {
+        const sec = tempo[name]
+        const [min, max] = LIMITS[name]
+        return (
+          <div key={name} className="row spread gap-8">
+            <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
+              <div style={{ fontSize: 17, fontWeight: 700 }}>{label}</div>
+              <div style={{ fontSize: 14, fontWeight: 600, color }}>{breath}</div>
+            </div>
+            <div className="row gap-6">
+              <button aria-label={`${label} shorter`} disabled={sec <= min} style={STEP} onClick={() => onChange(name, sec - 1)}>
+                <Icon name="minus" size={18} color={sec <= min ? 'var(--ink-3)' : '#fff'} />
+              </button>
+              <span className="tnum" aria-label={`${label} seconds`} style={{ width: 40, fontSize: 20, fontWeight: 800, textAlign: 'center' }}>
+                {sec}s
+              </span>
+              <button aria-label={`${label} longer`} disabled={sec >= max} style={STEP} onClick={() => onChange(name, sec + 1)}>
+                <Icon name="plus" size={18} color={sec >= max ? 'var(--ink-3)' : '#fff'} />
+              </button>
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -56,7 +78,15 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
   const [stage, setStage] = useState<'ready' | 'running' | 'done'>('ready')
   const [side, setSide] = useState(1)
   const [vibrate, toggleVibrate] = useStoredFlag('macro:pacer-vibrate')
-  const tempo = tempoFor(exercise)
+  const [times, setTimes] = useState(() => timesFor(exercise))
+  const [shared, setShared] = useState<'unchanged' | 'offer' | 'done'>('unchanged')
+  const tempo = useMemo(() => ({ ...tempoFor(exercise), ...times }), [exercise, times])
+  const changeTime = (name: keyof Times, sec: number) => {
+    const next = { ...times, [name]: clampTime(name, sec) }
+    setTimes(next)
+    saveTimes(exercise, next)
+    setShared('offer')
+  }
   const moreSides = !!exercise.perSide && side === 1
 
   // Closing goes through the browser history, which takes a moment. Ignore
@@ -91,17 +121,41 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
 
       {stage === 'ready' && (
         <>
-          <div className="col center gap-16" style={{ flex: 1, textAlign: 'center' }}>
-            <div style={{ fontSize: 44, fontWeight: 800 }}>{reps} {reps === 1 ? 'rep' : 'reps'}</div>
-            <HowTo exercise={exercise} tempo={tempo} />
-            {tempo.brace && (
-              <div className="card chip-fat" style={{ padding: 14, fontSize: 14, fontWeight: 600, lineHeight: 1.45 }}>
-                If you have high blood pressure, don't hold your breath. Breathe steadily instead: in on the way down, out on the way up.
-              </div>
-            )}
-            <button className="btn" aria-pressed={vibrate} onClick={toggleVibrate} style={QUIET}>
-              Vibrate on each change: {vibrate ? 'on' : 'off'}
-            </button>
+          <div className="scroll" style={{ flex: 1, minHeight: 0, display: 'flex', textAlign: 'center' }}>
+            <div className="col gap-14" style={{ margin: 'auto', width: '100%', padding: '12px 0' }}>
+              <div style={{ fontSize: 32, fontWeight: 800 }}>{reps} {reps === 1 ? 'rep' : 'reps'}</div>
+              {tempo.brace && (
+                <div style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.5 }}>
+                  Before each rep, breathe in and brace: tighten your stomach as if someone were about to poke it.
+                </div>
+              )}
+              <TimesEditor exercise={exercise} tempo={tempo} onChange={changeTime} />
+              {!tempo.brace && shared === 'offer' && (
+                <button
+                  className="btn"
+                  style={QUIET}
+                  onClick={() => {
+                    saveTimesEverywhere(times, EXERCISES)
+                    setShared('done')
+                  }}
+                >
+                  Use these times everywhere
+                </button>
+              )}
+              {!tempo.brace && shared === 'done' && (
+                <div role="status" style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.45 }}>
+                  Saved for every exercise except the barbell squat and Romanian deadlift, which keep their own.
+                </div>
+              )}
+              {tempo.brace && (
+                <div className="card chip-fat" style={{ padding: 14, fontSize: 14, fontWeight: 600, lineHeight: 1.45 }}>
+                  If you have high blood pressure, don't hold your breath. Breathe steadily instead: in on the way down, out on the way up.
+                </div>
+              )}
+              <button className="btn" aria-pressed={vibrate} onClick={toggleVibrate} style={QUIET}>
+                Vibrate on each change: {vibrate ? 'on' : 'off'}
+              </button>
+            </div>
           </div>
           <div className="col gap-8">
             <button className="btn accent" style={BIG} onClick={start}>Start</button>
@@ -148,6 +202,10 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
 }
 
 const BIG = { height: 64, fontSize: 20, cursor: 'pointer' } as const
+const STEP = {
+  width: 44, height: 44, border: 0, borderRadius: 14, background: 'rgba(255,255,255,.14)', cursor: 'pointer',
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+} as const
 const QUIET = { background: 'rgba(255,255,255,.14)', cursor: 'pointer' } as const
 
 function Running({ tempo, cues, reps, vibrate, onDone }: {

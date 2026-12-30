@@ -11,6 +11,8 @@ type SwapGroup =
 export type Tempo = {
   liftSec: number
   lowerSec: number
+  turnSec: number // pause halfway, before the weight changes direction
+  settleSec: number // rest between reps, to get back into position
   first: 'lift' | 'lower' // which half of the rep comes first
   brace?: boolean // take a breath and tighten up before each rep
 }
@@ -76,6 +78,10 @@ const LOWER_FIRST: SwapGroup[] = ['press', 'squat', 'hinge']
 export const tempoFor = (ex: Exercise): Tempo => ({
   liftSec: 1,
   lowerSec: 3,
+  // A braced lift already has a breath before each rep, and the bottom of a
+  // heavy squat is no place to wait.
+  turnSec: ex.tempo?.brace ? 0 : 1,
+  settleSec: ex.tempo?.brace ? 1 : 2,
   first: LOWER_FIRST.includes(ex.group) ? 'lower' : 'lift',
   ...ex.tempo,
 })
