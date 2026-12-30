@@ -65,8 +65,8 @@ export default function ImportStrong() {
   const onImport = () =>
     run(
       async () => {
+        rememberChoices(user.uid, choices) // first, in case the app is closed while saving
         await saveWorkouts(user.uid, fresh)
-        rememberChoices(user.uid, choices)
       },
       `${count(fresh.length, 'workout')} imported.`,
       "Couldn't save the import. Try again: nothing will be added twice.",
