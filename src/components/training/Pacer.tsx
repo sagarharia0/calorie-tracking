@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNow } from '../../hooks/useNow'
 import { useStoredFlag } from '../../hooks/useStoredFlag'
 import { buildPhases, pacerAt, type PhaseKind } from '../../lib/training/pacer'
@@ -42,6 +42,15 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
   const tempo = tempoFor(exercise)
   const moreSides = !!exercise.perSide && side === 1
 
+  // Closing goes through the browser history, which takes a moment. Ignore
+  // further taps until then, or a double tap would also log the next set.
+  const leaving = useRef(false)
+  const leave = (then: () => void) => {
+    if (leaving.current) return
+    leaving.current = true
+    then()
+  }
+
   const start = () => {
     onStart()
     setStage('running')
@@ -79,7 +88,7 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
           </div>
           <div className="col gap-8">
             <button className="btn accent" style={BIG} onClick={start}>Start</button>
-            <button className="btn" style={QUIET} onClick={onClose}>Close</button>
+            <button className="btn" style={QUIET} onClick={() => leave(onClose)}>Close</button>
           </div>
         </>
       )}
@@ -87,7 +96,7 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
       {stage === 'running' && (
         <>
           <Running key={side} tempo={tempo} reps={reps} vibrate={vibrate} onDone={() => setStage('done')} />
-          <button className="btn" style={QUIET} onClick={onClose}>Stop</button>
+          <button className="btn" style={QUIET} onClick={() => leave(onClose)}>Stop</button>
         </>
       )}
 
@@ -111,9 +120,9 @@ export function Pacer({ exercise, setNumber, reps, canLog, onStart, onLog, onClo
                 Start side 2
               </button>
             ) : (
-              canLog && <button className="btn accent" style={BIG} onClick={onLog}>Log set</button>
+              canLog && <button className="btn accent" style={BIG} onClick={() => leave(onLog)}>Log set</button>
             )}
-            <button className="btn" style={QUIET} onClick={onClose}>Close</button>
+            <button className="btn" style={QUIET} onClick={() => leave(onClose)}>Close</button>
           </div>
         </>
       )}
