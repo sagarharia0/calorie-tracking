@@ -1,4 +1,5 @@
 import type { PlanDayId } from '../../types/firestore'
+import { BRACE_SEC, BREATH_SEC } from './pacer'
 
 // Exercises in the same swap group train the same thing, so either will do
 // when a machine is busy.
@@ -140,13 +141,20 @@ export const PLAN: PlanDay[] = [
 ]
 
 const WARM_UP_MIN = 5
-const SET_SEC = 40
 const CHANGEOVER_SEC = 60
 
+function setSeconds(ex: Exercise): number {
+  const t = tempoFor(ex)
+  const perRep = t.liftSec + t.turnSec + t.lowerSec + t.settleSec + (t.brace ? BREATH_SEC + BRACE_SEC : 0)
+  return ex.reps[0] * perRep * (ex.perSide ? 2 : 1)
+}
+
+// At the pacer's usual speed and each exercise's lowest rep target, which is
+// where every new weight starts. Working up to the top reps adds up to 9 minutes.
 export function estimateMinutes(day: PlanDay): number {
-  const sec = day.exercises.reduce(
-    (sum, e) => sum + e.sets * (SET_SEC + (byId.get(e.id)?.restSec ?? NORMAL)) + CHANGEOVER_SEC,
-    0,
-  )
+  const sec = day.exercises.reduce((sum, { id, sets }) => {
+    const ex = byId.get(id)
+    return ex ? sum + sets * (setSeconds(ex) + ex.restSec) + CHANGEOVER_SEC : sum
+  }, 0)
   return WARM_UP_MIN + Math.round(sec / 60)
 }
