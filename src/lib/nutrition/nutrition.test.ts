@@ -189,19 +189,23 @@ describe('beside an exercise', () => {
     const b = lift('pull-up', [
       [[0, 8]], [[0, 9]], [[0, 10]], [[2.5, 5]], [[2.5, 6]], [[2.5, 7]], [[2.5, 8]], [[2.5, 9]], [[2.5, 10]], [[5, 5]],
     ])
-    expect(b.weeks[3]).toMatchObject({ best: 5, addedKg: 2.5 })
+    expect(b.weeks[3]).toMatchObject({ best: 5, atKg: 2.5 })
     expect(compareProtein(b.weeks, '2027-01-01')).toEqual({ kind: 'more-weeks', have: 7 })
   })
   it('judges bodyweight reps at the heaviest weight only', () => {
     const b = lift('pull-up', [[[5, 5], [0, 10]], [[5, 6], [5, 6]]])
-    expect(b.weeks).toMatchObject([{ best: 5, addedKg: 5 }, { best: 6, addedKg: 5 }])
+    expect(b.weeks).toMatchObject([{ best: 5, atKg: 5 }, { best: 6, atKg: 5 }])
+  })
+  it('skips the warm-up on an assisted machine, where more weight is more help', () => {
+    const b = lift('custom:pull up (assisted)', [[[40, 8], [20, 5]], [[30, 8], [20, 6]]])
+    expect(b.weeks).toMatchObject([{ best: 5, atKg: 20 }, { best: 6, atKg: 20 }])
   })
 
   const weeks = (proteins: number[], gain: (p: number) => number): Week[] => {
     let best = 60
     return [0, ...proteins].map((protein, i) => ({
       start: addDays('2026-01-05', i * 7),
-      addedKg: null,
+      atKg: null,
       best: i === 0 ? best : (best += gain(protein)),
       bodyKg: null,
       food: { fullDays: 5, leftOut: 0, kcal: 2200, protein, kcalGoal: 2200, proteinGoal: 140 },

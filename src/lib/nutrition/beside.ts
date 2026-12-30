@@ -1,5 +1,6 @@
 import { addDays, daysBetween } from '../dateKey'
 import { weekStart } from '../training/progress'
+import { topSets } from '../training/score'
 import { estimatedMax, exerciseHistory, metricsFor, type SessionStats } from '../training/stats'
 import type { DateKey, Day, Goal, Weight, Workout } from '../../types/firestore'
 import { averageFood, type FoodAverage } from './food'
@@ -12,8 +13,8 @@ const PROTEIN_GAP_G = 10
 
 export type Week = {
   start: DateKey // Monday
-  best: number // where reps are counted, the most at addedKg
-  addedKg: number | null // where reps are counted, the weight added to your body
+  best: number // where reps are counted, the most at atKg
+  atKg: number | null // where reps are counted, the weight added, or the help from an assisted machine
   food: FoodAverage
   bodyKg: number | null
 }
@@ -47,14 +48,13 @@ export function besideFood({ exerciseId, workouts, days, goals, weights, today }
   }
   const weeks = [...byWeek].map(([start, sessions]): Week => {
     const end = addDays(start, 6)
-    // Reps only compare at the same weight, so judge the heaviest sets alone.
-    const topKg = Math.max(...sessions.map((s) => s.topKg))
-    const topReps = sessions.flatMap((s) => s.sets).filter((s) => s.kg === topKg).map((s) => s.reps)
+    // Reps only compare at the same weight, so judge the hardest sets alone.
+    const hardest = topSets(exerciseId, sessions.flatMap((s) => s.sets))
     const weighIns = weightsBetween(weights, start, end)
     return {
       start,
-      best: byReps ? Math.max(...topReps) : round1(Math.max(...sessions.map(valueOf))),
-      addedKg: byReps ? topKg : null,
+      best: byReps ? Math.max(...hardest.reps) : round1(Math.max(...sessions.map(valueOf))),
+      atKg: byReps ? Math.abs(hardest.load) : null,
       food: averageFood(days.filter((d) => d.date >= start && d.date <= end), goals, today),
       bodyKg: weighIns.length > 0 ? round1(mean(weighIns.map((w) => w.kg))) : null,
     }
@@ -84,7 +84,7 @@ export function compareProtein(weeks: Week[], today: DateKey): Comparison {
     const before = weeks[i - 1]
     if (!before || !hasEnoughFood(w) || w.food.protein === null || addDays(w.start, 7) > today) return []
     // Fewer reps with more weight isn't a step back, so those can't be compared.
-    if (before.addedKg !== w.addedKg) return []
+    if (before.atKg !== w.atKg) return []
     const gap = daysBetween(before.start, w.start) / 7
     return gap > LONGEST_GAP_WEEKS ? [] : [{ protein: w.food.protein, change: (w.best - before.best) / gap }]
   })
