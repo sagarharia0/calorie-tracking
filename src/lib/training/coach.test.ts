@@ -397,6 +397,12 @@ describe('plan and trends', () => {
     expect(neglectedMuscles(h, today).map((m) => m.muscle)).toEqual(['Front thighs'])
     expect(findingsFor(h, today).map((f) => f.title)).toContain('Front thighs: falling behind')
   })
+  it('does not call a light day skipping', () => {
+    const cutShort = (easy: boolean) => following('ABCA', 1).map((w) =>
+      w.kind === 'strength' && w.planDay === 'B' ? { ...w, easy, exercises: w.exercises.slice(0, 1) } : w)
+    expect(neglectedMuscles(cutShort(true), today)).toEqual([])
+    expect(neglectedMuscles(cutShort(false), today).map((m) => m.muscle)).toContain('Calves')
+  })
   it('finds nothing in workouts that did not follow a plan day', () => {
     const h = history(...[0, 1, 2, 3].map((w) => bench(w * 7, sets(60, 8))))
     expect(neglectedMuscles(h, today)).toEqual([])

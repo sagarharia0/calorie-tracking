@@ -298,8 +298,8 @@ export function neglectedMuscles(workouts: Workout[], today: DateKey) {
   // Nobody knows what a custom exercise trains, so it might fill the gap.
   const customSets = recent.flatMap((w) => w.exercises).filter((e) => !getExercise(e.exerciseId))
     .reduce((sum, e) => sum + e.sets.length, 0) / weeks
-  // A workout that didn't follow a plan day had nothing planned to skip.
-  const planned = plannedMuscleSets(recent.flatMap((w) => PLAN.filter((d) => d.id === w.planDay)))
+  // Nothing is skipped on a day that was meant to be light, or that had no plan.
+  const planned = plannedMuscleSets(recent.filter((w) => !w.easy).flatMap((w) => PLAN.filter((d) => d.id === w.planDay)))
   return MUSCLES
     .map((muscle) => ({ muscle, actual: actual[muscle], planned: Math.round((planned[muscle] / weeks) * 10) / 10 }))
     .filter((m) => m.planned > 0)
