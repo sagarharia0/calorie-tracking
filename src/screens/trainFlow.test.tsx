@@ -93,7 +93,7 @@ it('paces a set, then logs it and starts the rest', () => {
   wait(2)
   expect(screen.getByTestId('cue').textContent).toBe('Out')
   expect(screen.getByTestId('move').textContent).toBe('Pull down')
-  wait(8)
+  wait(12)
   click('Log set')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByText('1 of 16 sets')).toBeTruthy()
@@ -123,6 +123,31 @@ it('logs one set when Log set is double tapped', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(screen.getByText('1 of 16 sets')).toBeTruthy()
   expect(window.location.pathname).toBe('/train/session')
+})
+
+it('lets you slow the pacer down, and remembers it', () => {
+  vi.useFakeTimers()
+  open('/train')
+  click('Start workout')
+  type('Lat pulldown set 1 reps', '1')
+  click('Pace Lat pulldown')
+  click('Ease up longer')
+  click('Ease up longer')
+  expect(screen.getByLabelText('Ease up seconds').textContent).toBe('5s')
+  click('Start')
+  wait(13.5) // 5 countdown, 2 breath, 1 pull, 1 pause, then 5 easing up
+  expect(screen.getByTestId('move').textContent).toBe('Ease up')
+  wait(1)
+  expect(screen.getByText('Set done')).toBeTruthy()
+  click('Close')
+
+  click('Pace Incline dumbbell press')
+  expect(screen.getByLabelText('Lower seconds').textContent).toBe('3s')
+  click('Pause longer')
+  click('Use these times everywhere')
+  click('Close')
+  click('Pace Chest-supported row')
+  expect(screen.getByLabelText('Pause seconds').textContent).toBe('2s')
 })
 
 it('stopping the pacer logs nothing, and a missing weight is asked for', () => {
