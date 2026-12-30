@@ -1,9 +1,9 @@
 import { addDays } from '../dateKey'
-import type { DateKey, Workout } from '../../types/firestore'
-import { MUSCLES, fullWeeks, plannedMuscleSets, weeklyMuscleSets, type Muscle } from './muscles'
+import type { DateKey, Workout, WorkoutSet } from '../../types/firestore'
+import { MUSCLES, fullWeeks, musclesFor, plannedMuscleSets, weeklyMuscleSets, type Muscle } from './muscles'
 import { EXERCISES, alternativesFor, getExercise, type Exercise, type SwapGroup } from './plan'
 import { WEEKLY_GOAL, isStrength, lastSetsFor, nextTarget, weekProgress, type Target } from './progress'
-import { compareSets, daysBetween, entriesFor, plateauFor, strength, topSets, type Plateau, type Score } from './score'
+import { compareSets, daysBetween, entriesFor, plateauFor, skipEasyDays, strength, topSets, type Entry, type Plateau, type Score } from './score'
 import { exerciseName } from './stats'
 
 const RECENT_DAYS = 28
@@ -18,8 +18,7 @@ export type Advice = {
 
 const trimKg = (kg: number) => Math.round(kg * 100) / 100
 
-function coastingAdvice(ex: Exercise | undefined, { sessions, latest }: Plateau): Advice {
-  const id = ex?.id ?? ''
+function coastingAdvice(id: string, ex: Exercise | undefined, { sessions, latest }: Plateau): Advice {
   const { load, reps } = topSets(id, latest.sets)
   const start = `Same weight and reps for ${sessions} sessions, with reps to spare.`
   const best = Math.max(...reps)
@@ -33,10 +32,10 @@ function coastingAdvice(ex: Exercise | undefined, { sessions, latest }: Plateau)
 
 const LONG_STALL = 6
 
-function stallAdvice(ex: Exercise | undefined, { sessions, latest }: Plateau): Advice {
-  const { load, reps } = topSets(ex?.id ?? '', latest.sets)
+function stallAdvice(id: string, ex: Exercise | undefined, { sessions, latest }: Plateau, hurting: Set<string>): Advice {
+  const { load, reps } = topSets(id, latest.sets)
   const start = `No progress for ${sessions} sessions, and you're working hard.`
-  const swap = ex && alternativesFor(ex.id)[0]
+  const swap = ex && alternativesFor(ex.id).find((e) => !hurting.has(e.id))
   const lighterBy = ex ? Math.max(ex.stepKg, Math.round((load * 0.1) / ex.stepKg) * ex.stepKg) : 0
   const canGoLighter = !!ex && load > lighterBy
 
@@ -53,11 +52,16 @@ function stallAdvice(ex: Exercise | undefined, { sessions, latest }: Plateau): A
   return { kind: 'stalled', text: `${start} Take a lighter week, then build back up.` }
 }
 
+// Exercises stopped because they hurt, so that nothing pushes them.
+const hurtSince = (workouts: Workout[], from: DateKey): Set<string> =>
+  new Set(workouts.filter(isStrength).filter((w) => w.date >= from)
+    .flatMap((w) => w.exercises.filter((e) => e.hurt).map((e) => e.exerciseId)))
+
 export function adviceFor(workouts: Workout[], exerciseId: string): Advice | null {
   const plateau = plateauFor(exerciseId, entriesFor(workouts, exerciseId))
   if (!plateau) return null
   const ex = getExercise(exerciseId)
-  return plateau.kind === 'coasting' ? coastingAdvice(ex, plateau) : stallAdvice(ex, plateau)
+  return plateau.kind === 'coasting' ? coastingAdvice(exerciseId, ex, plateau) : stallAdvice(exerciseId, ex, plateau, hurtSince(workouts, addDays(plateau.latest.date, -RECENT_DAYS)))
 }
 
 // ─── A first weight, from a similar exercise ────────────────────
@@ -103,20 +107,34 @@ export function guessFromSimilar(ex: Exercise, workouts: Workout[]): { kg: numbe
 
 // ─── The target for the next session ────────────────────────────
 
+// Below the weight that last hurt, and lower again for each time it hurt before
+// a single set was done. Null if no weight is known.
+function kgAfterPain(ex: Exercise, entries: Entry[], usual: WorkoutSet[] | null): number | null {
+  const run = entries.slice(entries.findLastIndex((e) => !e.hurt && !e.easy) + 1).filter((e) => e.hurt)
+  const at = run.findLastIndex((e) => e.sets.length > 0)
+  const sets = at < 0 ? usual : run[at].sets
+  if (!sets) return ex.bodyweight ? 0 : null
+  const kg = trimKg(topSets(ex.id, sets).load - ex.stepKg * (at < 0 ? run.length : run.length - at))
+  return kg > 0 ? kg : ex.bodyweight ? 0 : null
+}
+
 export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[]): Target {
   const fill = (reps: number) => Array.from({ length: setCount }, () => reps)
-  const target = nextTarget(ex, setCount, lastSetsFor(workouts, ex.id))
-  const latest = entriesFor(workouts, ex.id).at(-1)
+  const usual = lastSetsFor(workouts, ex.id)
+  const target = nextTarget(ex, setCount, usual)
+  const entries = entriesFor(workouts, ex.id)
+  const latest = skipEasyDays(entries).at(-1)
 
   if (latest?.hurt) {
     return {
-      kg: target.kg === null ? null : trimKg(Math.max(0, topSets(ex.id, lastSetsFor(workouts, ex.id) ?? []).load - ex.stepKg)),
+      kg: kgAfterPain(ex, entries, usual),
       reps: fill(ex.reps[0]),
       note: 'This hurt last time. Go lighter, and swap or skip it if it hurts again.',
     }
   }
   const newest = workouts[0]?.date
-  if (!latest || daysBetween(latest.date, newest) > STALE_DAYS) {
+  const lastDone = entries.at(-1)
+  if (!lastDone || daysBetween(lastDone.date, newest) > STALE_DAYS) {
     const guess = guessFromSimilar(ex, workouts)
     if (guess) {
       return { kg: guess.kg, reps: fill(ex.reps[0]), note: `A guess from your ${guess.from.toLowerCase()}. Change it if it feels wrong.` }
@@ -188,7 +206,9 @@ export function findingsFor(workouts: Workout[], today: DateKey): Finding[] {
 
   const pressChange = groupChange(workouts, 'press', today)
   const rowChange = groupChange(workouts, 'row', today)
-  if (pressChange !== null && rowChange !== null && pressChange > 0 && pressChange - rowChange >= PRESS_AHEAD) {
+  const hurting = hurtSince(workouts, addDays(today, -RECENT_DAYS))
+  const rowsHurt = [...hurting].some((id) => groupOf(id) === 'row')
+  if (!rowsHurt && pressChange !== null && rowChange !== null && pressChange > 0 && pressChange - rowChange >= PRESS_AHEAD) {
     findings.push({
       kind: 'press-ahead',
       title: 'Pressing is pulling ahead of rowing',
@@ -243,11 +263,13 @@ export function fourWeekProgress(workouts: Workout[], today: DateKey): { up: num
 export function neglectedMuscles(workouts: Workout[], today: DateKey) {
   const actual = weeklyMuscleSets(workouts, today)
   if (!actual || fullWeeks(workouts, today).weeks < 2) return []
+  const painful = new Set([...hurtSince(workouts, fullWeeks(workouts, today).from)].flatMap(musclesFor))
   const planned = plannedMuscleSets()
   const total = (sets: Record<Muscle, number>) => MUSCLES.reduce((sum, m) => sum + sets[m], 0)
   const overall = total(actual) / total(planned)
   return MUSCLES
     .map((muscle) => ({ muscle, actual: actual[muscle], planned: planned[muscle], share: actual[muscle] / planned[muscle] }))
+    .filter((m) => !painful.has(m.muscle)) // stopping for pain isn't skipping
     .filter((m) => m.share < 0.6 && m.share < overall * 0.75)
     .sort((a, b) => a.share - b.share)
 }

@@ -31,6 +31,11 @@ const WORKS: Record<SwapGroup, { direct: Muscle; indirect?: Muscle[] }> = {
   calves: { direct: 'Calves' },
 }
 
+export const musclesFor = (exerciseId: string): Muscle[] => {
+  const ex = getExercise(exerciseId)
+  return ex ? [WORKS[ex.group].direct, ...(WORKS[ex.group].indirect ?? [])] : []
+}
+
 function countSets(done: { id: string; sets: number }[]): MuscleSets {
   const totals = Object.fromEntries(MUSCLES.map((m) => [m, 0])) as MuscleSets
   for (const { id, sets } of done) {
@@ -48,13 +53,13 @@ export const plannedMuscleSets = (plan: PlanDay[] = PLAN): MuscleSets =>
 
 export const TREND_WEEKS = 4
 
-// The last full weeks, Monday to Sunday, since the first workout. This week
+// The last full weeks, Monday to Sunday, not counting one the first workout was part-way through. This week
 // isn't over, so it would always look short.
 export function fullWeeks(workouts: Workout[], today: DateKey): { from: DateKey; to: DateKey; weeks: number } {
   const to = weekStart(today)
   const first = workouts.at(-1)?.date
   let weeks = 0
-  while (weeks < TREND_WEEKS && first && first < addDays(to, -7 * weeks)) weeks++
+  while (weeks < TREND_WEEKS && first && first <= addDays(to, -7 * (weeks + 1))) weeks++
   return { from: addDays(to, -7 * weeks), to, weeks }
 }
 

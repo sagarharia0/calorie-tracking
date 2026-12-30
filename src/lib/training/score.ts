@@ -111,8 +111,12 @@ export type Plateau = { kind: 'coasting' | 'stalled'; sessions: number; latest: 
 
 const isSpare = (r?: RepsLeft) => r === '3-4' || r === '5+'
 
+// An easy day changes nothing, so look past any since the last proper session.
+export const skipEasyDays = (entries: Entry[]): Entry[] =>
+  entries.slice(0, entries.findLastIndex((e) => !e.easy || e.hurt) + 1)
+
 export function plateauFor(exerciseId: string, entries: Entry[]): Plateau | null {
-  const run = currentRun(exerciseId, entries)
+  const run = currentRun(exerciseId, skipEasyDays(entries))
   const from = run.findIndex((start, i) =>
     run.slice(i + 1).every((later) => compareSets(exerciseId, start.sets, later.sets) !== 'up'),
   )

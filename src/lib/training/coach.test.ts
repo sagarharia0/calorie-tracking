@@ -9,7 +9,7 @@ import {
 import { plannedMuscleSets, weeklyMuscleSets } from './muscles'
 import { PLAN, estimateMinutes, getExercise } from './plan'
 import { compareSets, scoreWorkout } from './score'
-import { newSession, toWorkout } from './session'
+import { newSession, swapExercise, toWorkout } from './session'
 
 const ts = Timestamp.fromMillis(0)
 const START = '2026-01-05' // a Monday
@@ -80,6 +80,11 @@ describe('coasting', () => {
     expect(adviceFor(flat('3-4', 2), 'bench-press')).toBeNull()
     const unanswered = history(bench(0, sets(60, 8)), bench(7, sets(60, 8)), bench(14, sets(60, 8)))
     expect(adviceFor(unanswered, 'bench-press')).toBeNull()
+  })
+  it('reads the hardest sets on an assisted machine, not the warm-up', () => {
+    const id = 'custom:assisted pull-up'
+    const h = history(...[0, 7, 14].map((n) => day(n, [did(id, [...sets(40, 12), ...sets(25, 6, 6, 6)], '3-4')])))
+    expect(adviceFor(h, id)?.text).toContain('Try 8 reps a set')
   })
   it('asks for more reps when there is no weight to add yet', () => {
     const h = history(...[0, 7, 14].map((n) => day(n, [did('pull-up', sets(0, 6, 6), '3-4')])))
@@ -155,6 +160,37 @@ describe('pain', () => {
   })
 })
 
+describe('pain and easy days in the next target', () => {
+  const press = getExercise('bench-press')!
+  const hurtBench = (n: number, s: WorkoutSet[], more: Partial<StrengthWorkout> = {}) =>
+    day(n, [did('bench-press', s, undefined, { hurt: true })], more)
+  const easy = (n: number) => bench(n, sets(30, 8, 8), undefined, { easy: true })
+  const kg = (...ws: StrengthWorkout[]) => coachedTarget(press, 3, history(...ws)).kg
+  const normal = bench(0, sets(60, 10, 10, 10))
+
+  it('survive an easy day', () => {
+    expect(kg(normal, hurtBench(7, sets(60, 10)), easy(9))).toBe(57.5)
+    expect(coachedTarget(press, 3, [easy(16), ...flat('0')])).toMatchObject({ kg: 55, reps: [6, 6, 6] })
+  })
+  it('go below the weight that last hurt, every time', () => {
+    expect(kg(normal, hurtBench(7, sets(30, 5), { easy: true }))).toBe(27.5)
+    expect(kg(normal, hurtBench(7, []))).toBe(57.5)
+    expect(kg(normal, hurtBench(7, []), hurtBench(14, []))).toBe(55)
+    expect(kg(normal, hurtBench(7, sets(50, 5)), hurtBench(14, []))).toBe(45)
+    expect(kg(hurtBench(7, []))).toBeNull()
+  })
+  it('keep the record when a painful exercise is swapped', () => {
+    const [squat] = newSession('w', PLAN[1], []).exercises
+    expect(swapExercise({ ...squat, hurt: true }, 'leg-press', [])).toMatchObject([
+      { exerciseId: 'squat', hurt: true, plannedSets: 0 }, { exerciseId: 'leg-press', plannedSets: 5 },
+    ])
+    const partDone = { ...squat, hurt: true, sets: squat.sets.map((s, i) => ({ ...s, done: i < 2 })) }
+    const [, rest] = swapExercise(partDone, 'leg-press', [])
+    expect(rest).toMatchObject({ plannedSets: 3, sets: { length: 3 } })
+    expect(swapExercise(squat, 'leg-press', [])).toMatchObject([{ exerciseId: 'leg-press', plannedSets: 5 }])
+  })
+})
+
 describe('what counts towards a score', () => {
   it('needs two of the three parts, and the parts always add up', () => {
     expect(latestScore([bench(0, sets(60, 8), undefined, { plannedSets: undefined })])).toBeNull()
@@ -226,6 +262,19 @@ describe('plan and trends', () => {
     expect(weeklyMuscleSets(h, today)).toEqual(plannedMuscleSets())
     expect(consistency(h, today)).toEqual({ weeks: 4, gymWeeks: 4, cardioWeeks: 0 })
     expect(neglectedMuscles(h, today)).toEqual([])
+  })
+  it('never calls stopping for pain skipping', () => {
+    const h = history(...[0, 1, 2, 3].flatMap((w) => week(w)).map((d) => ({
+      ...d,
+      exercises: d.exercises.map((e) =>
+        e.exerciseId === 'squat' || e.exerciseId === 'leg-press' ? { ...e, sets: [], hurt: true } : e),
+    })))
+    expect(neglectedMuscles(h, today)).toEqual([])
+  })
+  it('starts counting from the first complete week', () => {
+    const saturday = bench(5, sets(60, 8))
+    expect(consistency([saturday], addDays(START, 7)).weeks).toBe(0)
+    expect(consistency([saturday], addDays(START, 14)).weeks).toBe(1)
   })
   it('names skipped muscles, but not after a quiet month', () => {
     const noLegs = PLAN.map((d) => ({ ...d, exercises: d.exercises.filter((e) => e.id !== 'squat' && e.id !== 'leg-press') }))

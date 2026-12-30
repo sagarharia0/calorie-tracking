@@ -14,7 +14,7 @@ import { saveWorkout } from '../lib/repo/workouts'
 import { EXERCISES, alternativesFor, getExercise } from '../lib/training/plan'
 import { lastSetsFor } from '../lib/training/progress'
 import {
-  allDone, buildExercise, canTick, clearSession, exerciseByName, loadSession, saveSession, toWorkout,
+  allDone, canFinish, canTick, clearSession, exerciseByName, loadSession, saveSession, swapExercise, toWorkout,
   type Session, type SessionExercise, type SessionSet,
 } from '../lib/training/session'
 import { cueForSet, getTechnique } from '../lib/training/technique'
@@ -119,11 +119,11 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
         </div>
         <button
           className="pill"
-          disabled={doneCount === 0 || saving}
+          disabled={!canFinish(session) || saving}
           onClick={onFinish}
           style={{
             border: 0, height: 40, background: 'transparent', fontWeight: 700, cursor: 'pointer',
-            color: doneCount > 0 && !saving ? 'var(--accent)' : 'var(--ink-4)',
+            color: canFinish(session) && !saving ? 'var(--accent)' : 'var(--ink-4)',
           }}
         >
           {saving ? 'Saving…' : 'Finish'}
@@ -165,10 +165,9 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
                   : undefined
               }
               onSwap={(id) =>
-                setExercise(i, {
-                  ...buildExercise(id, ex.sets.length, history),
-                  ...(ex.plannedSets ? { plannedSets: ex.plannedSets } : {}),
-                })
+                setSession((s) => ({
+                  ...s, exercises: s.exercises.flatMap((e, j) => (j === i ? swapExercise(e, id, history) : [e])),
+                }))
               }
               onRemove={() =>
                 setSession((s) => ({ ...s, exercises: s.exercises.filter((_, j) => j !== i) }))
@@ -268,7 +267,7 @@ function ExerciseCard({
     <section className="card" aria-label={ex.name} style={{ padding: 14 }}>
       <div className="row spread gap-8" style={{ marginBottom: 4 }}>
         <div style={{ fontSize: 16, fontWeight: 800 }}>{ex.name}</div>
-        {untouched && (
+        {(untouched || (ex.hurt && !allDone(ex))) && (
           <div className="row gap-6">
             {alternatives.length > 0 && (
               <select
@@ -284,14 +283,16 @@ function ExerciseCard({
                 ))}
               </select>
             )}
-            <button
-              className="pill"
-              aria-label={`Remove ${ex.name}`}
-              onClick={onRemove}
-              style={{ border: 0, height: 36, cursor: 'pointer' }}
-            >
-              <Icon name="trash" size={14} />
-            </button>
+            {!ex.hurt && (
+              <button
+                className="pill"
+                aria-label={`Remove ${ex.name}`}
+                onClick={onRemove}
+                style={{ border: 0, height: 36, cursor: 'pointer' }}
+              >
+                <Icon name="trash" size={14} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -385,7 +386,7 @@ function ExerciseCard({
 
       {ex.hurt && (
         <div style={{ marginTop: 12, padding: 12, borderRadius: 14, background: 'var(--surface-2)', fontSize: 13, fontWeight: 600, lineHeight: 1.45 }}>
-          Stop here and move on. This one won't count against you.
+          Stop here and move on, or swap it. This one won't count against you.
         </div>
       )}
 

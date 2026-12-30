@@ -283,3 +283,36 @@ it('still shows the score without signal, and gives easy days none', async () =>
   open('/train')
   expect(screen.getByText('1 of 18 planned sets done.')).toBeTruthy()
 })
+
+it('can finish when something hurts before the first set, and keeps it through a swap', async () => {
+  open('/train')
+  click('Start workout')
+  expect(screen.getByRole('button', { name: 'Finish' })).toHaveProperty('disabled', true)
+  click('Lat pulldown hurts')
+  type('Swap Lat pulldown', 'pull-up')
+  expect(screen.getByRole('region', { name: 'Pull-up' })).toBeTruthy()
+  click('Finish')
+  await screen.findByText('Up next')
+  expect(h.saveWorkout).toHaveBeenCalledWith('u1', 'w1', expect.objectContaining({
+    exercises: [{ exerciseId: 'lat-pulldown', name: 'Lat pulldown', sets: [], hurt: true }],
+  }))
+})
+
+it('keeps a note that arrives after leaving the screen', async () => {
+  let answer: (note: string) => void = () => {}
+  h.coachNote.mockImplementation(() => new Promise((r) => { answer = r }))
+  const { Timestamp } = await import('firebase/firestore')
+  const { todayKey } = await import('../lib/dateKey')
+  h.history = [{
+    id: 'w0', kind: 'strength', name: 'Gym', date: todayKey(), startedAt: Timestamp.now(), finishedAt: Timestamp.now(), plannedSets: 1,
+    exercises: [{ exerciseId: 'squat', name: 'Squat', sets: [{ kg: 60, reps: 8 }], plannedSets: 1, repsLeft: '1-2' }],
+  }]
+  open('/train')
+  cleanup()
+  open('/train') // back before it's answered: still one request
+  cleanup()
+  await act(async () => answer('Strong start.'))
+  open('/train')
+  expect(await screen.findByText('Strong start.')).toBeTruthy()
+  expect(h.coachNote).toHaveBeenCalledTimes(1)
+})

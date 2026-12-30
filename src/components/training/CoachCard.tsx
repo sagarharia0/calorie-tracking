@@ -43,7 +43,7 @@ export function CoachCard({ uid, workouts }: { uid: string; workouts: Workout[] 
       )}
       {!score && recent && (
         <div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
-          {latest.easy ? 'Easy day done. No score, just credit for turning up.' : 'Scores start once there are targets or past sessions to compare with.'}
+          {latest.exercises.some((e) => e.hurt) ? 'You stopped because something hurt. That was the right call.' : latest.easy ? 'Easy day done. No score, just credit for turning up.' : 'Scores start once there are targets or past sessions to compare with.'}
         </div>
       )}
       {top && (

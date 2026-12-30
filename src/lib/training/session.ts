@@ -4,6 +4,7 @@ import { dateKey } from '../dateKey'
 import { EXERCISES, getExercise, type PlanDay } from './plan'
 import { coachedTarget } from './coach'
 import { lastSetsFor } from './progress'
+import { entriesFor, skipEasyDays } from './score'
 
 // The workout in progress. Kept in localStorage so it survives the phone
 // closing the app mid-session; only the finished workout goes to Firestore.
@@ -63,9 +64,11 @@ export function exerciseByName(rawName: string, history: Workout[]): SessionExer
   if (known) return buildExercise(known.id, 3, history)
   const exerciseId = customId(name)
   const last = lastSetsFor(history, exerciseId)
+  const hurt = skipEasyDays(entriesFor(history, exerciseId)).at(-1)?.hurt
   return {
     exerciseId,
     name,
+    ...(hurt ? { note: 'This hurt last time. Go lighter, and swap or skip it if it hurts again.' } : {}),
     sets: last
       ? last.map((s) => ({ kg: String(s.kg), reps: String(s.reps), done: false }))
       : Array.from({ length: 3 }, () => ({ kg: '', reps: '', done: false })),
@@ -93,6 +96,21 @@ export function canTick(exerciseId: string, set: SessionSet): boolean {
   const blankOk = !ex || !!ex.bodyweight
   return Number.isInteger(reps) && reps > 0 && kg >= 0 && (set.kg.trim() !== '' || blankOk)
 }
+
+// Swapping keeps the plan's set count. If it hurt, that stays on record and the
+// replacement takes over the sets that were left.
+export function swapExercise(ex: SessionExercise, id: string, history: Workout[]): SessionExercise[] {
+  const done = ex.hurt ? ex.sets.filter((s) => s.done).length : 0
+  const planned = ex.plannedSets === undefined ? undefined : Math.max(0, ex.plannedSets - done)
+  const replacement = {
+    ...buildExercise(id, Math.max(1, ex.sets.length - done), history),
+    ...(planned === undefined ? {} : { plannedSets: planned }),
+  }
+  if (!ex.hurt) return [replacement]
+  return [{ ...ex, ...(planned === undefined ? {} : { plannedSets: ex.plannedSets! - planned }) }, replacement]
+}
+
+export const canFinish = (s: Session) => s.exercises.some((e) => e.hurt || e.sets.some((x) => x.done))
 
 export const allDone = (e: SessionExercise) => e.sets.length > 0 && e.sets.every((s) => s.done)
 
