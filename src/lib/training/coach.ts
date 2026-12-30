@@ -1,7 +1,7 @@
 import { addDays, todayKey } from '../dateKey'
 import type { DateKey, Workout, WorkoutSet } from '../../types/firestore'
-import { MUSCLES, fullWeeks, musclesFor, plannedMuscleSets, weeklyMuscleSets, type Muscle } from './muscles'
-import { EXERCISES, alternativesFor, getExercise, type Exercise, type SwapGroup } from './plan'
+import { MUSCLES, fullWeeks, musclesFor, plannedMuscleSets, weeklyMuscleSets } from './muscles'
+import { EXERCISES, PLAN, alternativesFor, getExercise, type Exercise, type SwapGroup } from './plan'
 import { WEEKLY_GOAL, isStrength, lastSetsFor, nextTarget, weekProgress, type Target } from './progress'
 import { compareSets, daysBetween, entriesFor, isBackAfterBreak, plateauFor, skipEasyDays, strength, topSets, type Entry, type Plateau, type Score } from './score'
 import { exerciseName } from './stats'
@@ -250,7 +250,7 @@ export function findingsFor(workouts: Workout[], today: DateKey): Finding[] {
     findings.push({
       kind: 'neglected',
       title: `${neglected[0].muscle}: falling behind`,
-      text: `About ${neglected[0].actual} sets a week lately, against ${neglected[0].planned} in the plan. Don't skip the exercises for it.`,
+      text: `About ${neglected[0].actual} sets a week lately, against ${neglected[0].planned} planned for the days you trained. Don't skip the exercises for it.`,
     })
   }
   if (week.weeks >= 2 && week.gymWeeks * 2 < week.weeks) {
@@ -286,26 +286,26 @@ export function fourWeekProgress(workouts: Workout[], today: DateKey): { up: num
   return { up: changes.filter((c) => c === 'up').length, total: changes.length }
 }
 
-// Muscles getting far fewer sets than planned, even allowing for missed
-// sessions, so it points at skipped exercises and not at a quiet month.
+// Muscles getting far fewer sets than planned for the plan days that were done,
+// so it points at skipped exercises and not at missed sessions. The days don't
+// share muscles out evenly, so a full week would be the wrong thing to compare.
 export function neglectedMuscles(workouts: Workout[], today: DateKey) {
   const actual = weeklyMuscleSets(workouts, today)
-  if (!actual || fullWeeks(workouts, today).weeks < 2) return []
   const { from, to, weeks } = fullWeeks(workouts, today)
+  if (!actual || weeks < 2) return []
   const painful = new Set([...hurtSince(workouts, from)].flatMap(musclesFor))
+  const recent = workouts.filter(isStrength).filter((w) => w.date >= from && w.date < to)
   // Nobody knows what a custom exercise trains, so it might fill the gap.
-  const customSets = workouts.filter(isStrength).filter((w) => w.date >= from && w.date < to)
-    .flatMap((w) => w.exercises).filter((e) => !getExercise(e.exerciseId))
+  const customSets = recent.flatMap((w) => w.exercises).filter((e) => !getExercise(e.exerciseId))
     .reduce((sum, e) => sum + e.sets.length, 0) / weeks
-  const planned = plannedMuscleSets()
-  const total = (sets: Record<Muscle, number>) => MUSCLES.reduce((sum, m) => sum + sets[m], 0)
-  const overall = total(actual) / total(planned)
+  // A workout that didn't follow a plan day had nothing planned to skip.
+  const planned = plannedMuscleSets(recent.flatMap((w) => PLAN.filter((d) => d.id === w.planDay)))
   return MUSCLES
-    .map((muscle) => ({ muscle, actual: actual[muscle], planned: planned[muscle], share: actual[muscle] / planned[muscle] }))
+    .map((muscle) => ({ muscle, actual: actual[muscle], planned: Math.round((planned[muscle] / weeks) * 10) / 10 }))
+    .filter((m) => m.planned > 0)
     .filter((m) => !painful.has(m.muscle)) // stopping for pain isn't skipping
     .filter((m) => (m.actual + customSets) / m.planned < 0.6)
-    .filter((m) => m.share < 0.6 && m.share < overall * 0.75)
-    .sort((a, b) => a.share - b.share)
+    .sort((a, b) => a.actual / a.planned - b.actual / b.planned)
 }
 
 // ─── What Claude gets to put into words ─────────────────────────

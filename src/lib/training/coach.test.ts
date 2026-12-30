@@ -341,7 +341,7 @@ describe('plan and trends', () => {
     for (const d of PLAN) expect(estimateMinutes(d)).toBeLessThan(60)
   })
   const week = (w: number, days = PLAN) => days.map((p, i) =>
-    day(w * 7 + i * 2, p.exercises.map((e) => did(e.id, sets(20, ...Array<number>(e.sets).fill(10))))))
+    day(w * 7 + i * 2, p.exercises.map((e) => did(e.id, sets(20, ...Array<number>(e.sets).fill(10)))), { planDay: p.id }))
   const today = addDays(START, 28)
   it('compares full weeks with the plan', () => {
     const h = history(...[0, 1, 2, 3].flatMap((w) => week(w)), bench(28, sets(60, 8)))
@@ -379,6 +379,27 @@ describe('plan and trends', () => {
     const noLegs = PLAN.map((d) => ({ ...d, exercises: d.exercises.filter((e) => e.id !== 'squat' && e.id !== 'leg-press') }))
     expect(neglectedMuscles(history(...[0, 1, 2, 3].flatMap((w) => week(w, noLegs))), today).map((m) => m.muscle)).toEqual(['Front thighs'])
     expect(neglectedMuscles(history(...week(0), ...week(2)), today)).toEqual([])
+  })
+  // One letter per session: the plan day done, with every set of it unless left out.
+  const following = (order: string, perWeek: number, skip: string[] = []) =>
+    history(...[...order].map((id, i) => {
+      const p = PLAN.find((d) => d.id === id)!
+      return day(Math.floor(i / perWeek) * 7 + (i % perWeek) * 3, p.exercises.filter((e) => !skip.includes(e.id))
+        .map((e) => did(e.id, sets(20, ...Array<number>(e.sets).fill(10)))), { planDay: p.id })
+    }))
+  it.each([
+    ['once', 'ABCA', 1], ['once', 'BCAB', 1], ['once', 'CABC', 1],
+    ['twice', 'ABCABCAB', 2], ['twice', 'BCABCABC', 2], ['twice', 'CABCABCA', 2],
+  ])('finds nothing when training %s a week with nothing skipped (%s)', (_, order, perWeek) =>
+    expect(neglectedMuscles(following(order, perWeek), today)).toEqual([]))
+  it.each([['ABCA', 1], ['CABCABCA', 2]])('still names skipped legs (%s)', (order, perWeek) => {
+    const h = following(order, perWeek, ['squat', 'leg-press'])
+    expect(neglectedMuscles(h, today).map((m) => m.muscle)).toEqual(['Front thighs'])
+    expect(findingsFor(h, today).map((f) => f.title)).toContain('Front thighs: falling behind')
+  })
+  it('finds nothing in workouts that did not follow a plan day', () => {
+    const h = history(...[0, 1, 2, 3].map((w) => bench(w * 7, sets(60, 8))))
+    expect(neglectedMuscles(h, today)).toEqual([])
   })
 })
 
