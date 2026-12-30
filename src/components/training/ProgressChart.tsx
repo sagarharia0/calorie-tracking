@@ -53,7 +53,7 @@ export function ProgressChart({ title, note, unit, points }: Metric) {
           viewBox={`0 0 ${W} ${H}`}
           role="slider"
           tabIndex={0}
-          aria-label={`${title} by session`}
+          aria-label={`${title} over time`}
           aria-valuemin={1}
           aria-valuemax={points.length}
           aria-valuenow={at + 1}

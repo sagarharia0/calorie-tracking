@@ -16,6 +16,7 @@ A personal calorie & macro tracker built as a Progressive Web App. Targets Andro
 - **What I have in** — share a receipt, basket or order screenshot to the app, check what Claude read, then log what you eat with one tap. Leftovers are tracked, older food is suggested first, and the photo isn't kept.
 - **Workouts** — a 3-day plan under an hour, targets that go up as you hit them, a rest timer, a full-screen breathing pacer, swaps for busy equipment, and cardio counted towards a weekly goal. Progress charts for every exercise, and an importer for Strong exports.
 - **Workout score and coaching** — every workout scored out of 100 for progress, sets and effort, with the reasons shown. Spots coasting, stalls and skipped muscles, and suggests one next step. Easy days, comebacks and stopping for pain are never marked down. Claude only words the result.
+- **Training-aware targets** — log body weight, get a suggested calorie and protein target with its sources, and a review every two weeks against your real weight trend. Nothing changes until you accept it. Each exercise shows food and weight for the same weeks, and compares them after 8 weeks. Days with little logged are left out.
 - **Technique guides** — start and halfway pictures, short cues and common mistakes for each plan exercise, available offline. Picture sources are in [docs/image-credits.md](docs/image-credits.md).
 - **Alcohol tracking** — UK units, conditional surfacing only when you've actually logged any.
 - **Offline-capable** — Firestore persistent cache + service worker shell. The app loads even on a flaky connection; LLM calls require network.
@@ -58,6 +59,7 @@ A personal calorie & macro tracker built as a Progressive Web App. Targets Andro
 │   /goals     │   │  · suggestFoods│        └──────────────────┘
 │   /labels    │   │  · insightSummary
 │   /days/...  │   └───────┬──────┘
+│   /weights   │           │
 │   /foods     │           │
 └──────────────┘           ▼
                   ┌────────────────┐

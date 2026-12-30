@@ -25,6 +25,17 @@ vi.mock('../lib/repo/workouts', () => ({
   },
 }))
 
+const h2 = vi.hoisted(() => ({ days: [] as unknown[], goals: [] as unknown[], weights: [] as unknown[] }))
+vi.mock('../lib/repo/days', () => ({
+  subscribeToDays: (_u: string, _from: string, cb: (d: unknown[]) => void) => { cb(h2.days); return () => {} },
+}))
+vi.mock('../lib/repo/goals', () => ({
+  subscribeToGoals: (_u: string, cb: (g: unknown[]) => void) => { cb(h2.goals); return () => {} },
+}))
+vi.mock('../lib/repo/weights', () => ({
+  subscribeToWeights: (_u: string, cb: (w: unknown[]) => void) => { cb(h2.weights); return () => {} },
+}))
+
 import { AppRoutes } from '../routes'
 
 const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter>)
@@ -115,6 +126,24 @@ const seed = async () => {
   click('Import 2 workouts')
   await screen.findByText('2 workouts imported.')
 }
+
+it('shows food and weight beside the same weeks', async () => {
+  h2.goals = [{ id: 'g', effectiveFrom: '2024-01-01', kcal: 2000, carbsPct: 40, proteinPct: 30, fatPct: 30 }]
+  const day = (d: string, kcal: number) => ({ id: d, date: d, labelIds: [], totals: { kcal, p_g: 120 } })
+  h2.days = [...['01', '02', '03', '04'].map((d) => day(`2025-01-${d}`, 2100)), day('2025-01-05', 300)]
+  h2.weights = [{ date: '2025-01-02', kg: 70.4 }]
+  await seed()
+  click('Go to Train')
+  fireEvent.click(screen.getAllByRole('button', { name: /^Gym/ })[0])
+  click('Bench press progress')
+  const food = within(screen.getByRole('region', { name: 'Food in the same weeks' }))
+  const row = food.getAllByRole('row')[1].textContent
+  expect(row).toContain('120 gof 150')
+  expect(row).toContain('2,100of 2,000')
+  expect(row).toContain('70.4')
+  expect(food.getByText(/8 more weeks needed/)).toBeTruthy()
+  expect(food.getByText(/\(1 so far\)/)).toBeTruthy()
+})
 
 it('opens progress from history, custom names included', async () => {
   await seed()

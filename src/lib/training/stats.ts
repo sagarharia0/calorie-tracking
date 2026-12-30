@@ -4,8 +4,8 @@ import { getExercise } from './plan'
 const MAX_REPS_FOR_ESTIMATE = 12 // beyond this the formula drifts too far
 
 // Epley: the most you could probably lift once. A single is its own answer.
-export function estimatedMax({ kg, reps }: WorkoutSet): number | null {
-  if (kg <= 0 || reps < 1 || reps > MAX_REPS_FOR_ESTIMATE) return null
+export function estimatedMax({ kg, reps }: WorkoutSet, maxReps = MAX_REPS_FOR_ESTIMATE): number | null {
+  if (kg <= 0 || reps < 1 || reps > maxReps) return null
   return reps === 1 ? kg : kg * (1 + reps / 30)
 }
 
@@ -31,7 +31,7 @@ export function exerciseHistory(workouts: Workout[], exerciseId: string): Sessio
       if (w.kind !== 'strength') return []
       const sets = w.exercises.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets)
       if (sets.length === 0) return []
-      const estimates = sets.map(estimatedMax).filter((n) => n !== null)
+      const estimates = sets.map((s) => estimatedMax(s)).filter((n) => n !== null)
       return [{
         workoutId: w.id,
         date: w.date,

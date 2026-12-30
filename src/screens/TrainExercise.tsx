@@ -1,5 +1,6 @@
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ExerciseProgress } from '../components/training/ExerciseProgress'
+import { FoodBeside } from '../components/training/FoodBeside'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { useWorkouts } from '../hooks/useWorkouts'
@@ -27,7 +28,9 @@ export default function TrainExercise() {
       </div>
       <div className="scroll" style={{ flex: 1, padding: '8px 18px 24px' }}>
         {workouts ? (
-          <ExerciseProgress exerciseId={id} workouts={workouts} />
+          <ExerciseProgress exerciseId={id} workouts={workouts}>
+            <FoodBeside exerciseId={id} workouts={workouts} />
+          </ExerciseProgress>
         ) : error ? (
           <div className="card chip-fat" role="alert" style={{ padding: 12, fontWeight: 600 }}>
             Couldn't load your workout history. Try again when you have signal.

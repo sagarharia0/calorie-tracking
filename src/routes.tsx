@@ -5,6 +5,7 @@ import Day from './screens/Day'
 import AddMeal from './screens/AddMeal'
 import Goals from './screens/Goals'
 import GoalsEdit from './screens/GoalsEdit'
+import BodyWeight from './screens/BodyWeight'
 import Settings from './screens/Settings'
 import Labels from './screens/Labels'
 import Insights from './screens/Insights'
@@ -61,6 +62,7 @@ export function AppRoutes() {
       <Route path="/settings" element={<Settings />} />
       <Route path="/goals" element={<Goals />} />
       <Route path="/goals/edit" element={<GoalsEdit />} />
+      <Route path="/weight" element={<BodyWeight />} />
       <Route path="/labels" element={<Labels />} />
       <Route path="/insights" element={<Insights />} />
       <Route path="/scanner" element={<Scanner />} />

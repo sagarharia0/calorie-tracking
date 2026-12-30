@@ -12,10 +12,12 @@ vi.mock('../firebase', async () => {
   return { db: getFirestore(initializeApp({ projectId: 'demo-macro' })) }
 })
 
-import type { PantryItem } from '../../types/firestore'
+import type { Day, Goal, PantryItem, Weight } from '../../types/firestore'
 import { db } from '../firebase'
-import { getDay } from './days'
+import { getDay, subscribeToDays } from './days'
 import { addFood, bumpFoodUse, getFood } from './foods'
+import { addGoal, subscribeToGoals } from './goals'
+import { deleteWeight, saveWeight, subscribeToWeights } from './weights'
 import { removeItem, savePurchase, subscribeToPantry } from './pantry'
 import { deleteWorkout, deleteWorkouts, saveWorkout, saveWorkouts, subscribeToWorkouts } from './workouts'
 import { addMeal, deleteMeal, listMeals, updateMeal } from './meals'
@@ -195,4 +197,55 @@ it('imports more than one batch, twice without duplicates, and offline', async (
 
   setOnline(true)
   await expect(saveWorkouts('someone-else', list.slice(0, 1))).rejects.toThrow()
+})
+
+const first = <T>(subscribe: (cb: (value: T) => void, fail: (e: Error) => void) => () => void) =>
+  new Promise<T>((resolve, reject) => {
+    const stop = subscribe((v) => { resolve(v); queueMicrotask(() => stop()) }, reject)
+  })
+
+it('keeps one weight a day, offline included, for the owner only', async () => {
+  setOnline(true)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const all = () => first<Weight[]>((cb, fail) => subscribeToWeights(uid, cb, fail))
+  await saveWeight(uid, { date: '2026-01-02', kg: 70 })
+  await saveWeight(uid, { date: '2026-01-01', kg: 71 })
+  setOnline(false)
+  await disableNetwork(db)
+  const started = Date.now()
+  await saveWeight(uid, { date: '2026-01-02', kg: 70.5 })
+  expect(Date.now() - started).toBeLessThan(1000)
+  await enableNetwork(db)
+  await waitForPendingWrites(db)
+  setOnline(true)
+  expect(await all()).toEqual([{ date: '2026-01-01', kg: 71 }, { date: '2026-01-02', kg: 70.5 }])
+  await deleteWeight(uid, '2026-01-01')
+  expect(await all()).toHaveLength(1)
+  await expect(saveWeight('someone-else', { date: '2026-01-01', kg: 70 })).rejects.toThrow()
+  await expect(first((cb, fail) => subscribeToWeights('someone-else', cb, fail))).rejects.toThrow()
+})
+
+it('saves goals offline, and the last one made on a day wins', async () => {
+  setOnline(false)
+  await disableNetwork(db)
+  const goal = { effectiveFrom: '2026-02-01', carbsPct: 40, proteinPct: 30, fatPct: 30 }
+  const started = Date.now()
+  for (const kcal of [2000, 2100, 2200]) {
+    await addGoal(uid, { ...goal, kcal })
+    await new Promise((r) => setTimeout(r, 5))
+  }
+  await addGoal(uid, { ...goal, kcal: 1900, effectiveFrom: '2026-01-01' })
+  expect(Date.now() - started).toBeLessThan(1000)
+  await enableNetwork(db)
+  await waitForPendingWrites(db)
+  setOnline(true)
+  expect((await first<Goal[]>((cb) => subscribeToGoals(uid, cb))).map((g) => g.kcal)).toEqual([2200, 2100, 2000, 1900])
+})
+
+it('lists days from a date', async () => {
+  setOnline(true)
+  await addMeal(uid, '2026-03-02', meal(100))
+  await addMeal(uid, '2026-03-01', meal(100))
+  const days = await first<Day[]>((cb, fail) => subscribeToDays(uid, '2026-03-01', cb, fail))
+  expect(days.map((d) => d.date)).toEqual(['2026-03-01', '2026-03-02'])
 })

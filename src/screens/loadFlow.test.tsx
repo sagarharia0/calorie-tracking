@@ -25,6 +25,8 @@ vi.mock('../lib/repo/goals', () => ({
     return () => {}
   },
 }))
+vi.mock('../lib/repo/weights', () => ({ subscribeToWeights: () => () => {} }))
+vi.mock('../lib/repo/workouts', () => ({ subscribeToWorkouts: () => () => {} }))
 vi.mock('../lib/repo/labels', () => ({
   subscribeToLabels: (_uid: string, cb: Cb) => {
     h.subs.labels = cb
@@ -33,6 +35,7 @@ vi.mock('../lib/repo/labels', () => ({
 }))
 vi.mock('../lib/repo/days', () => ({
   getDay: async () => null,
+  subscribeToDays: () => () => {},
   subscribeToDay: (_uid: string, date: string, cb: Cb) => {
     h.subs[`day ${date}`] = cb
     return () => {}

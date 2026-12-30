@@ -11,7 +11,7 @@ Each brief is sized for one fresh Claude Code session. Start one with:
 | 03 | [Technique visuals](03-technique-visuals.md) | – | Done |
 | 04 | [Progress charts and Strong import](04-progress-and-import.md) | Strong export, for the import | Done |
 | 05 | [Workout score and coaching](05-score-and-coaching.md) | 04 | Done |
-| 06 | [Training-aware nutrition](06-training-nutrition.md) | 04 | To do |
+| 06 | [Training-aware nutrition](06-training-nutrition.md) | 04 | Done |
 | 07 | [What I have in](07-food-at-home.md) | – | Done |
 | 08 | [What to buy](08-what-to-buy.md) | 07; sample orders | To do |
 | 09 | [Injury adjustments](09-injuries.md) | – | To do |
