@@ -1,5 +1,5 @@
 import { Timestamp } from 'firebase/firestore'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
@@ -11,6 +11,7 @@ import { usePantry } from '../hooks/usePantry'
 import { formatShortDate, todayKey } from '../lib/dateKey'
 import { defaultMealTypeForNow } from '../lib/mealType'
 import { eatNext, isEstimated, mealFor, nextPortion, oldestFirst } from '../lib/pantry/eating'
+import { readShared } from '../lib/pantry/readPhotos'
 import { bumpFoodUse } from '../lib/repo/foods'
 import { addMeal, deleteMeal } from '../lib/repo/meals'
 import { removeItem } from '../lib/repo/pantry'
@@ -29,7 +30,11 @@ export default function WhatsIn() {
   const [eaten, setEaten] = useState<Eaten | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
-  const { draft, reading } = usePurchaseDraft(user?.uid)
+  const { draft, reading, photos } = usePurchaseDraft(user?.uid)
+  const uid = user?.uid
+  useEffect(() => {
+    if (uid) void readShared(uid)
+  }, [uid])
   const unchecked = draft?.rows.length ?? 0
 
   const next = items ? eatNext(items, diet, todayKey()) : undefined
@@ -92,6 +97,8 @@ export default function WhatsIn() {
         <button className="btn accent" style={{ flexShrink: 0 }} onClick={() => navigate('/whats-in/add')}>
           {reading
             ? 'Reading your photo…'
+            : photos.length > 0
+            ? "Couldn't read your photo"
             : unchecked > 0
             ? `Finish checking ${unchecked} ${unchecked === 1 ? 'item' : 'items'}`
             : <><Icon name="plus" size={16} color="#fff" /> Add from a photo</>}

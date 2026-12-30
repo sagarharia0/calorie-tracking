@@ -1,5 +1,5 @@
 import { Timestamp } from 'firebase/firestore'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
@@ -7,12 +7,12 @@ import { useAuth } from '../contexts/AuthContext'
 import { useFoods } from '../hooks/useFoods'
 import { usePurchaseDraft } from '../hooks/usePurchaseDraft'
 import { todayKey } from '../lib/dateKey'
-import { takeSharedPhotos } from '../lib/pantry/photos'
+import type { Photo } from '../lib/pantry/photos'
 import {
   addToDraft, isComplete, planPurchase, removeFromDraft, saveDraft, savedFoodFor, toText,
   type Draft, type Nutrition, type Row,
 } from '../lib/pantry/purchase'
-import { readFailed, readPhotos, resetRead } from '../lib/pantry/readPhotos'
+import { discardPhotos, readFailed, readPhotos, readShared, resetRead } from '../lib/pantry/readPhotos'
 import { listFoods, newFoodId } from '../lib/repo/foods'
 import { savePurchase } from '../lib/repo/pantry'
 import type { Food } from '../types/firestore'
@@ -34,18 +34,14 @@ export default function AddPurchase() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const err = saveError ?? error
 
-  // Arrived from the share menu. Runs once: taking the photos also deletes them.
-  const taken = useRef(false)
+  // Shared photos, or ones left from a read that was interrupted.
   useEffect(() => {
-    if (!shared || !uid || taken.current) return
-    taken.current = true
-    void takeSharedPhotos()
-      .catch(() => [])
-      .then((found) => {
-        setParams({}, { replace: true })
-        if (found.length > 0) return readPhotos(uid, found)
-        readFailed("The shared photo didn't arrive. Choose it here instead.")
-      })
+    if (!uid) return
+    void readShared(uid).then((found) => {
+      if (!shared) return
+      setParams({}, { replace: true })
+      if (!found) readFailed("The shared photo didn't arrive. Choose it here instead.")
+    })
   }, [shared, uid, setParams])
 
   const change = (patch: Partial<Draft>) => {
@@ -54,7 +50,7 @@ export default function AddPurchase() {
   const updateRow = (key: string, patch: Partial<Row>) =>
     change({ rows: rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) })
 
-  const read = (chosen: Blob[]) => {
+  const read = (chosen: Photo[]) => {
     setSaveError(null)
     if (uid) void readPhotos(uid, chosen)
   }
@@ -62,7 +58,7 @@ export default function AddPurchase() {
   const discard = () => {
     if (!window.confirm('Discard this list?')) return
     change({ rows: [] })
-    resetRead()
+    discardPhotos()
     setSaveError(null)
   }
 
@@ -140,7 +136,10 @@ export default function AddPurchase() {
               <div className="card chip-fat" role="alert" style={{ padding: 12, fontWeight: 600, flexShrink: 0 }}>{err}</div>
             )}
             {err && photos.length > 0 && (
-              <button className="btn" style={{ flexShrink: 0 }} onClick={() => read(photos)}>Try again</button>
+              <div className="row gap-8" style={{ flexShrink: 0 }}>
+                <button className="btn" onClick={() => read(photos)}>Try again</button>
+                <button className="btn ghost" onClick={discardPhotos}>Discard photo</button>
+              </div>
             )}
             {rows.length === 0 && (
               <div className="card muted" style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.5, flexShrink: 0 }}>
@@ -156,7 +155,7 @@ export default function AddPurchase() {
                 multiple
                 style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
                 onChange={(e) => {
-                  const chosen = [...(e.target.files ?? [])]
+                  const chosen = [...(e.target.files ?? [])].map((blob) => ({ blob }))
                   e.target.value = '' // so the same photo can be chosen again
                   read(chosen)
                 }}
@@ -218,7 +217,8 @@ function RowCard({ row, saved, onChange, onRemove }: {
           className="input"
           aria-label="Product name"
           value={row.name}
-          onChange={(e) => onChange({ name: e.target.value })}
+          // The diets it fits were judged from the old name, so don't rely on them.
+          onChange={(e) => onChange({ name: e.target.value, suits: [] })}
         />
         <button
           className="pill"

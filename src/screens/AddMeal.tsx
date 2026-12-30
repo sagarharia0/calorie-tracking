@@ -172,9 +172,10 @@ export default function AddMeal() {
 
   // Editing the name detaches the row from its picked food (if any) — the food
   // was a prefill source, not a binding. Macro/amount edits keep the link, so
-  // useCount still bumps when user saves with a tweaked amount.
+  // useCount still bumps when user saves with a tweaked amount. A rename also keeps
+  // pantryId: it's still the same food out of the cupboard.
   const onNameChange = (idx: number, name: string) =>
-    updateItem(idx, { name, foodId: undefined, pantryId: undefined })
+    updateItem(idx, { name, foodId: undefined })
 
   const onPickFood = (idx: number, f: Food) => {
     const current = items[idx]

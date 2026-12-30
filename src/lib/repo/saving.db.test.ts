@@ -123,6 +123,16 @@ it('saves a purchase, and keeps stock in step with meals, offline included', asy
   expect(await stock()).toHaveLength(1)
   const [{ id }] = await stock()
 
+  // Corrections are queued at once too, so closing the app mid-save on a weak
+  // signal (online, but nothing confirmed) keeps them.
+  await disableNetwork(db)
+  const saving = savePurchase(uid, {
+    foods: [], items: [], corrections: [{ id: 'pie', changes: { per100g: { ...per100g, kcal: 300 }, estimated: false } }],
+  })
+  expect(await getFood(uid, 'pie')).toMatchObject({ per100g: { kcal: 300 } })
+  await enableNetwork(db)
+  await saving
+
   // Eat half offline, then the rest, then undo the rest.
   setOnline(false)
   await disableNetwork(db)

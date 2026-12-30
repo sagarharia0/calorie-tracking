@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   library: [] as unknown[],
   saved: Promise.resolve(),
   notify: () => {},
-  photos: [] as Blob[],
+  photos: [] as { blob: Blob }[],
   readPurchase: vi.fn(),
   addMeal: vi.fn(),
   deleteMeal: vi.fn(),
@@ -22,7 +22,8 @@ vi.mock('../lib/firebase', () => ({}))
 vi.mock('../lib/cloud', () => ({ readPurchase: h.readPurchase }))
 vi.mock('../lib/openfoodfacts', () => ({ searchProducts: async () => [] }))
 vi.mock('../lib/pantry/photos', () => ({
-  takeSharedPhotos: async () => h.photos.splice(0),
+  nextShared: async () => h.photos.slice(0, 1),
+  forgetPhotos: async (done: { blob: Blob }[]) => { h.photos = h.photos.filter((p) => !done.includes(p)) },
   toJpegs: async (p: Blob[]) => p.map(() => 'jpeg'),
 }))
 vi.mock('../lib/repo/foods', () => ({
@@ -83,7 +84,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 it('share, confirm, eat half, eat the rest, and undo', async () => {
-  h.photos = [new Blob(['x'])]
+  h.photos = [{ blob: new Blob(['x']) }]
   open('/whats-in/add?shared')
   await screen.findByDisplayValue('Veggie Pie')
   expect(screen.getByText('Estimated nutrition')).toBeTruthy()
@@ -108,7 +109,7 @@ it('share, confirm, eat half, eat the rest, and undo', async () => {
 })
 
 it('keeps an unchecked list when the app closes, and saves corrections', async () => {
-  h.photos = [new Blob(['x'])]
+  h.photos = [{ blob: new Blob(['x']) }]
   open('/whats-in/add?shared')
   fireEvent.change(await screen.findByLabelText('How many'), { target: { value: '3' } })
 
@@ -123,7 +124,7 @@ it('keeps an unchecked list when the app closes, and saves corrections', async (
 
 it('can try again when a photo could not be read', async () => {
   h.readPurchase.mockRejectedValueOnce(new Error('No luck'))
-  h.photos = [new Blob(['x'])]
+  h.photos = [{ blob: new Blob(['x']) }]
   open('/whats-in/add?shared')
   expect((await screen.findByRole('alert')).textContent).toBe('No luck')
   click('Try again')
@@ -138,7 +139,7 @@ it('says so when a shared photo is missing', async () => {
 it('is not offered again when the app closes while saving, but is if the save is rejected', async () => {
   let reject: (e: Error) => void = () => {}
   h.saved = new Promise((_, r) => { reject = r })
-  h.photos = [new Blob(['x'])]
+  h.photos = [{ blob: new Blob(['x']) }]
   open('/whats-in/add?shared')
   await screen.findByDisplayValue('Veggie Pie')
   click('Save 1 item')
@@ -154,7 +155,7 @@ it('is not offered again when the app closes while saving, but is if the save is
 })
 
 it('shows a second photo that finishes after its screen was closed', async () => {
-  h.photos = [new Blob(['x'])]
+  h.photos = [{ blob: new Blob(['x']) }]
   open('/whats-in/add?shared')
   await screen.findByDisplayValue('Veggie Pie')
   let finish: (r: object) => void = () => {}
@@ -177,7 +178,7 @@ it('"Wrong match" drops a saved food with the same name', async () => {
     id: 'old', name: 'Veggie Pie', per100g: { kcal: 99, c_g: 1, p_g: 1, f_g: 1 }, kind: 'ingredient',
     source: 'manual', useCount: 1, lastUsedAt: { toMillis: () => 1 },
   }]
-  h.photos = [new Blob(['x'])]
+  h.photos = [{ blob: new Blob(['x']) }]
   open('/whats-in/add?shared')
   await screen.findByText('Saved food: Veggie Pie')
   click('Wrong match')
@@ -185,4 +186,27 @@ it('"Wrong match" drops a saved food with the same name', async () => {
   expect(screen.getByText(/^200 kcal/)).toBeTruthy()
   click('Save 1 item')
   await waitFor(() => expect(h.items).toMatchObject([{ foodId: 'food1' }]))
+})
+
+it('keeps a shared photo until it is read, then reads the next one', async () => {
+  h.photos = [{ blob: new Blob(['x']) }, { blob: new Blob(['y']) }]
+  h.readPurchase.mockRejectedValueOnce(new Error('No luck'))
+  open('/whats-in/add?shared')
+  await screen.findByText('No luck')
+  expect(h.photos).toHaveLength(2)
+
+  // The app is closed, losing everything in memory, then opened again.
+  cleanup()
+  resetRead()
+  open('/whats-in')
+  click(await screen.findByText(/Finish checking 2 items/).then((b) => b.textContent!))
+  expect(h.photos).toEqual([])
+})
+
+it('does not vouch for the diet of a renamed product', async () => {
+  h.photos = [{ blob: new Blob(['x']) }]
+  open('/whats-in/add?shared')
+  fireEvent.change(await screen.findByDisplayValue('Veggie Pie'), { target: { value: 'Pork Pie' } })
+  click('Save 1 item')
+  await waitFor(() => expect(h.items).toMatchObject([{ name: 'Pork Pie', suits: [] }]))
 })

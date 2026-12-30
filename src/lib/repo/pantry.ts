@@ -30,17 +30,19 @@ export function subscribeToPantry(
   )
 }
 
-// Items and the foods they need are saved together. The write is queued on this
+// Items and the foods they need are saved together. Everything is queued on this
 // phone before the first await, so callers can treat it as saved straight away.
 export async function savePurchase(uid: string, plan: PurchasePlan): Promise<void> {
   const batch = writeBatch(db)
   for (const { id, food } of plan.foods) batch.set(doc(db, 'users', uid, 'foods', id), food)
   for (const { id, item } of plan.items) batch.set(itemRef(uid, id), item)
-  await settleWrite(batch.commit())
+  const saved = settleWrite(batch.commit())
   // Separate, as a food deleted on another device would reject the whole batch.
-  await Promise.all(
-    plan.corrections.map((c) => settleWrite(updateFood(uid, c.id, c.changes)).catch(() => {})),
+  const corrected = plan.corrections.map((c) =>
+    settleWrite(updateFood(uid, c.id, c.changes)).catch(() => {}),
   )
+  await saved
+  await Promise.all(corrected)
 }
 
 export const removeItem = (uid: string, id: string): Promise<void> =>

@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   addFood: vi.fn(async () => 'new'),
   bumpFoodUse: vi.fn(async () => {}),
   addMeal: vi.fn(async () => 'm1'),
+  getMeal: vi.fn(),
+  updateMeal: vi.fn(async () => {}),
 }))
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user }) }))
 vi.mock('../lib/repo/foods', () => ({
@@ -26,7 +28,7 @@ vi.mock('../lib/repo/foods', () => ({
   unmarkFoodAsGood: vi.fn(),
 }))
 vi.mock('../lib/repo/meals', () => ({
-  addMeal: h.addMeal, getMeal: vi.fn(), updateMeal: vi.fn(), deleteMeal: vi.fn(),
+  addMeal: h.addMeal, getMeal: h.getMeal, updateMeal: h.updateMeal, deleteMeal: vi.fn(),
 }))
 
 import AddMeal from './AddMeal'
@@ -115,4 +117,24 @@ it('a first scan looks the product up and saves it once', async () => {
   await waitFor(() => expect(h.addFood).toHaveBeenCalledTimes(1))
   expect(fetchMock).toHaveBeenCalledTimes(1)
   expect(h.bumpFoodUse).not.toHaveBeenCalled()
+})
+
+it('renaming a meal item keeps its link to "What I have in"', async () => {
+  h.library = []
+  const item = { name: 'Pye', pantryId: 'p1', amount: 200, unit: 'g', kcal: 200, c_g: 1, p_g: 1, f_g: 1 }
+  h.getMeal.mockResolvedValue({ id: 'm1', type: 'Lunch', time: Timestamp.fromMillis(1), ...item, items: [item] })
+  render(
+    <MemoryRouter initialEntries={['/day/2026-01-01/meal/m1/edit']}>
+      <Routes>
+        <Route path="/day/:date/meal/:mealId/edit" element={<AddMeal />} />
+        <Route path="*" element={<p>saved</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  fireEvent.change(await screen.findByDisplayValue('Pye'), { target: { value: 'Pie' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+  await screen.findByText('saved')
+  expect(h.updateMeal).toHaveBeenCalledWith('u1', '2026-01-01', 'm1', expect.objectContaining({
+    items: [expect.objectContaining({ name: 'Pie', pantryId: 'p1', amount: 200 })],
+  }))
 })

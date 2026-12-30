@@ -7,7 +7,7 @@ import type { Food, MealItem, PantryItem } from '../../types/firestore'
 import type { ReadProduct } from '../cloud'
 import { searchProducts, type OffHit } from '../openfoodfacts'
 import { eatNext, mealFor, nextPortion, stockChanges } from './eating'
-import { slices } from './photos'
+import { forgetPhotos, nextShared, slices, toJpegs } from './photos'
 import { bestMatch, isComplete, matchProducts, planPurchase, type Row } from './purchase'
 
 const per100g = { kcal: 100, c_g: 10, p_g: 5, f_g: 1 }
@@ -183,6 +183,44 @@ describe('reading photos', () => {
     tops.slice(1).forEach((top, i) => expect(tops[i] + height - top).toBeGreaterThanOrEqual(119))
   })
 
+  it('lowers the quality of photos too large to send, then gives up before uploading', async () => {
+    let chars = 0
+    const qualities: number[] = []
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1600, height: 2000, close: () => {} }))
+    vi.stubGlobal('document', { createElement: () => ({
+      getContext: () => ({ fillRect: () => {}, drawImage: () => {} }),
+      toDataURL: (_: string, quality: number) => {
+        qualities.push(quality)
+        return `data:,${'x'.repeat(quality > 0.8 ? chars : chars / 2)}`
+      },
+    }) })
+    const photos = [new Blob(), new Blob()]
+    chars = 5_000_000
+    expect((await toJpegs(photos)).map((j) => j.length)).toEqual([2_500_000, 2_500_000])
+    expect(qualities).toEqual([0.85, 0.85, 0.6, 0.6])
+    chars = 10_000_000
+    await expect(toJpegs(photos)).rejects.toThrow('fewer photos')
+  })
+
+  it('keeps shared photos until told to forget them, one share at a time', async () => {
+    const stored = new Map(['/shared-photo/2/0', '/shared-photo/1/0', '/shared-photo/1/1'].map((k) => [k, k]))
+    const caches = {
+      has: async () => true,
+      open: async () => ({
+        keys: async () => [...stored.keys()].map((k) => ({ url: `https://macro.test${k}` })),
+        match: async (k: string) => new Response(stored.get(k)),
+        delete: async (k: string) => stored.delete(k),
+      }),
+    }
+    vi.stubGlobal('window', { caches })
+    vi.stubGlobal('caches', caches)
+    const first = await nextShared()
+    expect(first.map((p) => p.cached)).toEqual(['/shared-photo/1/0', '/shared-photo/1/1'])
+    expect(await nextShared()).toHaveLength(2)
+    await forgetPhotos(first)
+    expect((await nextShared()).map((p) => p.cached)).toEqual(['/shared-photo/2/0'])
+  })
+
   it("checks Claude's answer before using it", () => {
     const raw = {
       name: ' Pie ', packs: 2, pack_size: 400.4, unit: 'oz', size_estimated: false, portion: 0,
@@ -228,8 +266,9 @@ describe('share menu', () => {
     const { response, stored } = await post('/share-target', form)
     expect(response?.status).toBe(303)
     expect(response?.headers.get('location')).toBe('https://macro.test/whats-in/add?shared')
-    expect([...stored.keys()]).toEqual(['/shared-photo/0', '/shared-photo/1'])
-    expect(await stored.get('/shared-photo/1')!.text()).toBe('b')
+    const keys = [...stored.keys()]
+    expect(keys).toEqual([expect.stringMatching(/^\/shared-photo\/\d+\/0$/), expect.stringMatching(/\/1$/)])
+    expect(await stored.get(keys[1])!.text()).toBe('b')
   })
 
   it('leaves every other request alone', async () => {

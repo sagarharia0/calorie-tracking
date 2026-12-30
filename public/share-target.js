@@ -1,6 +1,6 @@
 // Loaded by the service worker. Android's share menu POSTs photos to
 // /share-target, which only the service worker can receive. They wait in a
-// cache until the app picks them up and deletes them (src/lib/pantry/photos.ts).
+// cache until the app has read them, then it deletes them (src/lib/pantry/photos.ts).
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'POST' || new URL(request.url).pathname !== '/share-target') return
@@ -8,9 +8,9 @@ self.addEventListener('fetch', (event) => {
     (async () => {
       try {
         const photos = (await request.formData()).getAll('photos').filter((f) => f instanceof File)
-        await caches.delete('shared-photos')
+        const share = Date.now()
         const cache = await caches.open('shared-photos')
-        await Promise.all(photos.map((file, i) => cache.put(`/shared-photo/${i}`, new Response(file))))
+        await Promise.all(photos.map((file, i) => cache.put(`/shared-photo/${share}/${i}`, new Response(file))))
       } catch {
         // The app opens without a photo and asks for one.
       }
