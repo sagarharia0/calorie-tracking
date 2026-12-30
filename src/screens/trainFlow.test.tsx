@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { BrowserRouter, MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -39,7 +39,11 @@ beforeEach(() => {
   h.saveWorkout.mockResolvedValue(undefined)
   vi.spyOn(window, 'confirm').mockReturnValue(true)
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+const wait = (sec: number) => act(() => vi.advanceTimersByTime(sec * 1000))
 
 it('logs a workout, survives closing the app, and saves only ticked sets', async () => {
   open('/train')
@@ -74,6 +78,85 @@ it('swaps a busy machine and adds an exercise by name', () => {
   type('Add an exercise', 'Hip thrust')
   click('Add')
   expect(within(screen.getByRole('region', { name: 'Hip thrust' })).getAllByRole('spinbutton')).toHaveLength(6)
+})
+
+it('paces a set, then logs it and starts the rest', () => {
+  vi.useFakeTimers()
+  open('/train')
+  click('Start workout')
+  type('Lat pulldown set 1 weight in kg', '50')
+  type('Lat pulldown set 1 reps', '2')
+  click('Pace Lat pulldown')
+  click('Start')
+  wait(5.5)
+  expect(screen.getByTestId('cue').textContent).toBe('In')
+  wait(2)
+  expect(screen.getByTestId('cue').textContent).toBe('Out')
+  expect(screen.getByTestId('move').textContent).toBe('Pull down')
+  wait(8)
+  click('Log set')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByText('1 of 16 sets')).toBeTruthy()
+
+  expect(screen.getByRole('timer')).toBeTruthy()
+  click('Breathe')
+  expect(screen.getByText('In')).toBeTruthy()
+  wait(5)
+  expect(screen.getByText('Out')).toBeTruthy()
+})
+
+it('logs one set when Log set is double tapped', async () => {
+  // A real browser goes back a moment later, so the button is still there.
+  window.history.replaceState(null, '', '/train')
+  render(<BrowserRouter><AppRoutes /></BrowserRouter>)
+  click('Start workout')
+  type('Lat pulldown set 1 weight in kg', '50')
+  type('Lat pulldown set 1 reps', '1')
+  click('Pace Lat pulldown')
+  vi.useFakeTimers({ toFake: ['Date', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  click('Start')
+  wait(12)
+  vi.useRealTimers()
+  const log = screen.getByRole('button', { name: 'Log set' })
+  fireEvent.click(log)
+  fireEvent.click(log)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('1 of 16 sets')).toBeTruthy()
+  expect(window.location.pathname).toBe('/train/session')
+})
+
+it('stopping the pacer logs nothing, and a missing weight is asked for', () => {
+  vi.useFakeTimers()
+  open('/train')
+  click('Start workout')
+  type('Lat pulldown set 1 reps', '1')
+  click('Pace Lat pulldown')
+  click('Start')
+  wait(6)
+  click('Stop')
+  expect(screen.getByText('0 of 16 sets')).toBeTruthy()
+
+  click('Pace Lat pulldown')
+  click('Start')
+  wait(12)
+  expect(screen.getByText(/add your weight/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Log set' })).toBeNull()
+})
+
+it('paces both sides of a one-sided exercise before logging', () => {
+  vi.useFakeTimers()
+  open('/train')
+  click('Start workout')
+  type('Swap Lateral raise', 'cable-lateral-raise')
+  type('Cable lateral raise set 1 weight in kg', '5')
+  type('Cable lateral raise set 1 reps', '1')
+  click('Pace Cable lateral raise')
+  click('Start')
+  wait(12)
+  expect(screen.queryByRole('button', { name: 'Log set' })).toBeNull()
+  click('Start side 2')
+  wait(12)
+  expect(screen.getByRole('button', { name: 'Log set' })).toBeTruthy()
 })
 
 it('logs a swim', async () => {

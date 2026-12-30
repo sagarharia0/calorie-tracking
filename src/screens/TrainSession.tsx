@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Pacer } from '../components/training/Pacer'
+import { RestBreathing } from '../components/training/RestBreathing'
 import { TechniqueSheet } from '../components/training/TechniqueSheet'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { useAuth } from '../contexts/AuthContext'
+import { useStoredFlag } from '../hooks/useStoredFlag'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { saveWorkout } from '../lib/repo/workouts'
@@ -55,9 +58,16 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
 
   const stopRest = useCallback(() => setSession((s) => ({ ...s, restEndsAt: undefined })), [])
 
-  // The open guide lives in the browser history, so the phone's back button
+  // The open pacer lives in the browser history, so the phone's back button
   // closes it rather than leaving the workout.
-  const guideId = (useLocation().state as { technique?: string } | null)?.technique
+  const location = useLocation()
+  const pacing = (location.state as { pacing?: number } | null)?.pacing
+  const pacedExercise = pacing === undefined ? undefined : session.exercises[pacing]
+  const pacedInfo = pacedExercise && getExercise(pacedExercise.exerciseId)
+  const pacedSet = pacedExercise ? nextSetToPace(pacedExercise) : -1
+
+  // The technique guide opens the same way.
+  const guideId = (location.state as { technique?: string } | null)?.technique
   const guideExercise = guideId === undefined ? undefined : getExercise(guideId)
   const guide = guideId === undefined ? undefined : getTechnique(guideId)
 
@@ -125,6 +135,7 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
               ex={ex}
               onChange={(next) => setExercise(i, next)}
               onTick={(setIdx) => onTick(i, setIdx)}
+              onPace={() => navigate('/train/session', { state: { pacing: i } })}
               onGuide={() => navigate('/train/session', { state: { technique: ex.exerciseId } })}
               onSwap={(id) => setExercise(i, buildExercise(id, ex.sets.length, history))}
               onRemove={() =>
@@ -156,6 +167,21 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
         />
       )}
 
+      {pacing !== undefined && pacedExercise && pacedInfo && pacedSet >= 0 && (
+        <Pacer
+          exercise={pacedInfo}
+          setNumber={pacedSet + 1}
+          reps={Number(pacedExercise.sets[pacedSet].reps)}
+          canLog={canTick(pacedExercise.exerciseId, pacedExercise.sets[pacedSet])}
+          onStart={stopRest}
+          onLog={() => {
+            onTick(pacing, pacedSet)
+            navigate(-1)
+          }}
+          onClose={() => navigate(-1)}
+        />
+      )}
+
       {guideExercise && guide && (
         <TechniqueSheet exercise={guideExercise} technique={guide} onClose={() => navigate(-1)} />
       )}
@@ -163,12 +189,20 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
   )
 }
 
+// The next unticked set, or -1 if there isn't one with a sensible rep count.
+function nextSetToPace(ex: SessionExercise): number {
+  const i = ex.sets.findIndex((s) => !s.done)
+  const reps = Number(ex.sets[i]?.reps)
+  return Number.isInteger(reps) && reps > 0 ? i : -1
+}
+
 function ExerciseCard({
-  ex, onChange, onTick, onGuide, onSwap, onRemove,
+  ex, onChange, onTick, onPace, onGuide, onSwap, onRemove,
 }: {
   ex: SessionExercise
   onChange: (next: SessionExercise) => void
   onTick: (setIdx: number) => void
+  onPace: () => void
   onGuide: () => void
   onSwap: (id: string) => void
   onRemove: () => void
@@ -309,6 +343,19 @@ function ExerciseCard({
             <Icon name="minus" size={13} /> Set
           </button>
         )}
+        {info && nextSetToPace(ex) >= 0 && (
+          <button
+            className="pill"
+            aria-label={`Pace ${ex.name}`}
+            style={{
+              border: 0, height: 44, padding: '0 16px', marginLeft: 'auto', cursor: 'pointer',
+              background: 'var(--accent-2)', color: 'var(--accent)',
+            }}
+            onClick={onPace}
+          >
+            Pace my breathing
+          </button>
+        )}
       </div>
     </section>
   )
@@ -356,9 +403,12 @@ function AddExercise({ history, onAdd }: { history: Workout[]; onAdd: (e: Sessio
   )
 }
 
+const REST_BTN = { border: 0, height: 44, cursor: 'pointer' } as const
+
 function RestBar({ endsAt, onAdd, onStop }: { endsAt: number; onAdd: () => void; onStop: () => void }) {
   const [now, setNow] = useState(() => Date.now())
   const left = Math.max(0, Math.ceil((endsAt - now) / 1000))
+  const [breathing, toggleBreathing] = useStoredFlag('macro:rest-breathing')
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -373,21 +423,26 @@ function RestBar({ endsAt, onAdd, onStop }: { endsAt: number; onAdd: () => void;
 
   return (
     <div
-      className="row spread"
       style={{
         padding: '12px 18px max(12px, env(safe-area-inset-bottom))',
         background: 'var(--ink)', color: '#fff', flexShrink: 0,
       }}
     >
-      <div role="timer" aria-label="Rest">
-        <span style={{ fontSize: 12.5, fontWeight: 600, opacity: 0.75, marginRight: 10 }}>Rest</span>
-        <span className="tnum" style={{ fontSize: 28, fontWeight: 800 }}>
-          {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
-        </span>
-      </div>
-      <div className="row gap-8">
-        <button className="pill" style={{ border: 0, height: 40, cursor: 'pointer' }} onClick={onAdd}>+30s</button>
-        <button className="pill" style={{ border: 0, height: 40, cursor: 'pointer' }} onClick={onStop}>Skip</button>
+      {breathing && <RestBreathing />}
+      <div className="row spread">
+        <div role="timer" aria-label="Rest">
+          <span style={{ fontSize: 12.5, fontWeight: 600, opacity: 0.75, marginRight: 10 }}>Rest</span>
+          <span className="tnum" style={{ fontSize: 28, fontWeight: 800 }}>
+            {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+          </span>
+        </div>
+        <div className="row gap-8">
+          <button className="pill" aria-pressed={breathing} style={REST_BTN} onClick={toggleBreathing}>
+            {breathing ? 'Hide' : 'Breathe'}
+          </button>
+          <button className="pill" style={REST_BTN} onClick={onAdd}>+30s</button>
+          <button className="pill" style={REST_BTN} onClick={onStop}>Skip</button>
+        </div>
       </div>
     </div>
   )
