@@ -95,7 +95,7 @@ function ReviewCard({ review, goal }: { review: Review; goal: Goal }) {
   const advice = {
     'weigh-more': `Not enough weigh-ins to see a trend: ${weighIns[0]} in the first week and ${weighIns[1]} in the second. Aim for at least ${MIN_WEIGH_INS} each week.`,
     'log-more': `${kgPerWeek !== null && kgPerWeek < 0 ? "That's faster than is good for muscle, so eat up to your target." : "That's more than planned."} Only ${food.fullDays} full ${food.fullDays === 1 ? 'day' : 'days'} of food logged, and it takes ${MIN_FULL_DAYS} to say whether the target should change.`,
-    'on-track': 'That's a good pace for building muscle first and losing fat second. Keep your target.',
+    'on-track': "That's a good pace for building muscle first and losing fat second. Keep your target.",
     'eat-more': `That's faster than is good for muscle. You averaged ${food.kcal && kcal(food.kcal)}, under your target of ${food.kcalGoal && kcal(food.kcalGoal)}, so eat up to it rather than changing it.`,
     'eat-less': `You averaged ${food.kcal && kcal(food.kcal)}, over your target of ${food.kcalGoal && kcal(food.kcalGoal)}. The target is fine, so aim to hit it.`,
     'at-lowest': 'Your target is already about as low as is sensible, so keep it. Another training day would help more.',
