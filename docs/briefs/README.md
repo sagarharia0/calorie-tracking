@@ -17,3 +17,5 @@ Each brief is sized for one fresh Claude Code session. Start one with:
 | 09 | [Injury adjustments](09-injuries.md) | – | To do |
 | 10 | [Housekeeping](10-housekeeping.md) | – | To do |
 | 11 | [Design revamp](11-design-revamp.md) | Best after 04–08 | Parked |
+
+Smaller open items are in the [parking lot](parking-lot.md).
