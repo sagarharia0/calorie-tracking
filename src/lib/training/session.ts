@@ -68,9 +68,9 @@ export function exerciseByName(rawName: string, history: Workout[]): SessionExer
   return {
     exerciseId,
     name,
-    ...(hurt ? { note: 'This hurt last time. Go lighter, and swap or skip it if it hurts again.' } : {}),
+    ...(hurt ? { note: 'This hurt last time. Pick a lighter weight, and swap or skip it if it hurts again.' } : {}),
     sets: last
-      ? last.map((s) => ({ kg: String(s.kg), reps: String(s.reps), done: false }))
+      ? last.map((s) => ({ kg: hurt ? '' : String(s.kg), reps: String(s.reps), done: false }))
       : Array.from({ length: 3 }, () => ({ kg: '', reps: '', done: false })),
   }
 }

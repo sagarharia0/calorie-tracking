@@ -13,8 +13,12 @@ const RECENT_DAYS = 28
 export type Advice = {
   kind: 'coasting' | 'stalled'
   text: string // what's happening and one next step
+  step: string // just the next step
   target?: { kg: number; reps: number } // when the step is a different weight or rep count
 }
+
+const say = (kind: Advice['kind'], what: string, step: string, target?: Advice['target']): Advice =>
+  ({ kind, text: `${what} ${step}`, step, ...(target ? { target } : {}) })
 
 const trimKg = (kg: number) => Math.round(kg * 100) / 100
 
@@ -24,10 +28,10 @@ function coastingAdvice(id: string, ex: Exercise | undefined, { sessions, latest
   const best = Math.max(...reps)
   if (ex && (load > 0 || best >= ex.reps[1])) {
     const target = { kg: trimKg(load + ex.stepKg), reps: ex.reps[0] }
-    return { kind: 'coasting', target, text: `${start} Try ${target.kg} kg for ${target.reps} reps a set.` }
+    return say('coasting', start, `Try ${target.kg} kg for ${target.reps} reps a set.`, target)
   }
   const target = ex && { kg: load, reps: Math.min(ex.reps[1], best + 2) }
-  return { kind: 'coasting', target, text: `${start} Try ${target?.reps ?? best + 2} reps a set.` }
+  return say('coasting', start, `Try ${target?.reps ?? best + 2} reps a set.`, target)
 }
 
 const LONG_STALL = 6
@@ -40,16 +44,16 @@ function stallAdvice(id: string, ex: Exercise | undefined, { sessions, latest }:
   const canGoLighter = !!ex && load > lighterBy
 
   if (swap && (sessions >= LONG_STALL || !canGoLighter)) {
-    return { kind: 'stalled', text: `${start} Swap it for ${swap.name} for a few weeks.` }
+    return say('stalled', start, `Swap it for ${swap.name} for a few weeks.`)
   }
   if (reps.length >= 3 && reps[reps.length - 1] <= reps[0] * 0.7) {
-    return { kind: 'stalled', text: `${start} Your later sets drop off, so rest a minute longer between them.` }
+    return say('stalled', start, `Your later sets drop off, so rest a minute longer between them.`)
   }
   if (ex && canGoLighter) {
     const target = { kg: trimKg(load - lighterBy), reps: ex.reps[0] }
-    return { kind: 'stalled', target, text: `${start} Take a lighter week: ${target.kg} kg for ${target.reps} reps a set, then build back up.` }
+    return say('stalled', start, `Take a lighter week: ${target.kg} kg for ${target.reps} reps a set, then build back up.`, target)
   }
-  return { kind: 'stalled', text: `${start} Take a lighter week, then build back up.` }
+  return say('stalled', start, `Take a lighter week, then build back up.`)
 }
 
 // Exercises stopped because they hurt, so that nothing pushes them.
@@ -197,7 +201,7 @@ export function findingsFor(workouts: Workout[], today: DateKey): Finding[] {
     findings.push({
       kind: 'stalled-together',
       title: `${press.name} and ${triceps.name.toLowerCase()} are stuck together`,
-      text: 'Both need your triceps, so tired triceps may be holding them back. Take a lighter week on both.',
+      text: `Both need your triceps, so tired triceps may be holding them back. ${press.name}: ${press.step} ${triceps.name}: ${triceps.step}`,
     })
   }
   for (const a of [...advice.filter((x) => x.kind === 'coasting'), ...stalled.filter((x) => !together.includes(x))]) {
@@ -263,7 +267,11 @@ export function fourWeekProgress(workouts: Workout[], today: DateKey): { up: num
 export function neglectedMuscles(workouts: Workout[], today: DateKey) {
   const actual = weeklyMuscleSets(workouts, today)
   if (!actual || fullWeeks(workouts, today).weeks < 2) return []
-  const painful = new Set([...hurtSince(workouts, fullWeeks(workouts, today).from)].flatMap(musclesFor))
+  // Hurt lately, or not done since it hurt, however long ago that was.
+  const painful = new Set([
+    ...hurtSince(workouts, fullWeeks(workouts, today).from),
+    ...EXERCISES.map((e) => e.id).filter((id) => skipEasyDays(entriesFor(workouts, id)).at(-1)?.hurt),
+  ].flatMap(musclesFor))
   const planned = plannedMuscleSets()
   const total = (sets: Record<Muscle, number>) => MUSCLES.reduce((sum, m) => sum + sets[m], 0)
   const overall = total(actual) / total(planned)

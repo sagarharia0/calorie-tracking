@@ -9,7 +9,7 @@ import {
 import { plannedMuscleSets, weeklyMuscleSets } from './muscles'
 import { PLAN, estimateMinutes, getExercise } from './plan'
 import { compareSets, scoreWorkout } from './score'
-import { newSession, swapExercise, toWorkout } from './session'
+import { exerciseByName, newSession, swapExercise, toWorkout } from './session'
 
 const ts = Timestamp.fromMillis(0)
 const START = '2026-01-05' // a Monday
@@ -70,7 +70,7 @@ describe('coasting', () => {
   it('scores well below a hard session, and suggests the next weight', () => {
     expect(latestScore(flat('5+'))!.total).toBe(59) // 20 progress + 30 sets + 9 effort
     expect(latestScore(flat('1-2'))!.total).toBe(80)
-    expect(adviceFor(flat('3-4'), 'bench-press')).toEqual({
+    expect(adviceFor(flat('3-4'), 'bench-press')).toMatchObject({
       kind: 'coasting', target: { kg: 62.5, reps: 6 },
       text: 'Same weight and reps for 3 sessions, with reps to spare. Try 62.5 kg for 6 reps a set.',
     })
@@ -115,6 +115,14 @@ describe('stalled', () => {
     const kinds = findingsFor(h, addDays(START, 14)).map((f) => f.kind)
     expect(kinds[0]).toBe('stalled-together')
     expect(kinds).not.toContain('stalled') // said once, not three times
+  })
+  it('gives stuck pairs the same steps as their next targets', () => {
+    const h = history(...[0, 7, 14].map((n) =>
+      day(n, [did('bench-press', sets(60, 10, 8, 6), '0'), did('triceps-pushdown', sets(20, 12, 12), '1-2')])))
+    const { text } = findingsFor(h, addDays(START, 14))[0]
+    expect(text).toContain('Bench press: Your later sets drop off, so rest a minute longer')
+    expect(text).toContain('Triceps pushdown: Take a lighter week: 17.5 kg')
+    expect(coachedTarget(getExercise('triceps-pushdown')!, 2, h).kg).toBe(17.5)
   })
 })
 
@@ -178,6 +186,13 @@ describe('pain and easy days in the next target', () => {
     expect(kg(normal, hurtBench(7, []), hurtBench(14, []))).toBe(55)
     expect(kg(normal, hurtBench(7, sets(50, 5)), hurtBench(14, []))).toBe(45)
     expect(kg(hurtBench(7, []))).toBeNull()
+  })
+  it("leave the weight blank for the owner's own exercises", () => {
+    const thrust = (n: number, kg: number, hurt: boolean, easy = false) =>
+      day(n, [{ ...did('custom:hip thrust', sets(kg, 8)), name: 'Hip thrust', hurt }], { easy })
+    const next = (h: Workout[]) => exerciseByName('Hip thrust', h)
+    expect(next(history(thrust(0, 80, false), thrust(7, 40, true, true)))).toMatchObject({ note: expect.stringContaining('lighter'), sets: [{ kg: '' }] })
+    expect(next(history(thrust(0, 80, false)))).toMatchObject({ sets: [{ kg: '80' }] })
   })
   it('keep the record when a painful exercise is swapped', () => {
     const [squat] = newSession('w', PLAN[1], []).exercises
@@ -270,6 +285,13 @@ describe('plan and trends', () => {
         e.exerciseId === 'squat' || e.exerciseId === 'leg-press' ? { ...e, sets: [], hurt: true } : e),
     })))
     expect(neglectedMuscles(h, today)).toEqual([])
+  })
+  it('does not call it skipping months after it hurt either', () => {
+    const noCalves = PLAN.map((d) => ({ ...d, exercises: d.exercises.filter((e) => e.id !== 'calf-raise') }))
+    const weeks = [0, 1, 2, 3].flatMap((w) => week(w, noCalves))
+    const calves = (hurt: boolean) => day(-40, [did('calf-raise', sets(20, 10), undefined, { hurt })])
+    expect(neglectedMuscles(history(calves(true), ...weeks), today)).toEqual([])
+    expect(neglectedMuscles(history(calves(false), ...weeks), today).map((m) => m.muscle)).toEqual(['Calves'])
   })
   it('starts counting from the first complete week', () => {
     const saturday = bench(5, sets(60, 8))
