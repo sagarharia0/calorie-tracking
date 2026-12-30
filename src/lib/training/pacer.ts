@@ -1,4 +1,4 @@
-import type { Tempo } from './plan'
+import type { Cues, Tempo } from './plan'
 
 // Where the pacer is at a given moment. Everything is worked out from the time
 // since the start, so a slow or paused screen can't make it drift.
@@ -7,7 +7,8 @@ export type PhaseKind = 'count' | 'breathe' | 'brace' | 'lower' | 'lift'
 
 type Phase = {
   kind: PhaseKind
-  word: string
+  word: string // what to do with your breath
+  move: string // what to do with your body
   rep: number // 0 before the first rep
   sec: number
   from: number // how full the lungs are at the start and end, 0 to 1
@@ -18,6 +19,7 @@ export type PacerPosition = {
   index: number // changes with every phase, so it can trigger a buzz
   kind: PhaseKind
   word: string
+  move: string
   rep: number
   fill: number
 }
@@ -27,25 +29,25 @@ const BRACE_SEC = 1
 const COUNTDOWN_SEC = 5
 const BRACED_COUNTDOWN_SEC = 10 // time to lift the bar off the rack and step back
 
-export function buildPhases(tempo: Tempo, reps: number): Phase[] {
+export function buildPhases(tempo: Tempo, cues: Cues, reps: number): Phase[] {
   const count = tempo.brace ? BRACED_COUNTDOWN_SEC : COUNTDOWN_SEC
   const phases: Phase[] = Array.from({ length: count }, (_, i) => ({
-    kind: 'count', word: String(count - i), rep: 0, sec: 1, from: 0, to: 0,
+    kind: 'count', word: String(count - i), move: 'Get set', rep: 0, sec: 1, from: 0, to: 0,
   }))
   const breathe = (rep: number): Phase =>
-    ({ kind: 'breathe', word: 'In', rep, sec: BREATH_SEC, from: 0, to: 1 })
+    ({ kind: 'breathe', word: 'In', move: 'Stay still', rep, sec: BREATH_SEC, from: 0, to: 1 })
   const lift = (rep: number): Phase =>
-    ({ kind: 'lift', word: 'Out', rep, sec: tempo.liftSec, from: 1, to: 0 })
+    ({ kind: 'lift', word: 'Out', move: cues.lift, rep, sec: tempo.liftSec, from: 1, to: 0 })
   const lower = (rep: number): Phase =>
     tempo.brace
-      ? { kind: 'lower', word: 'Down', rep, sec: tempo.lowerSec, from: 1, to: 1 }
-      : { kind: 'lower', word: 'In', rep, sec: tempo.lowerSec, from: 0, to: 1 }
+      ? { kind: 'lower', word: 'Hold', move: cues.lower, rep, sec: tempo.lowerSec, from: 1, to: 1 }
+      : { kind: 'lower', word: 'In', move: cues.lower, rep, sec: tempo.lowerSec, from: 0, to: 1 }
 
   // Starting with the lift means breathing out first, so take a breath before it.
   if (tempo.first === 'lift' && !tempo.brace) phases.push(breathe(1))
   for (let rep = 1; rep <= reps; rep++) {
     if (tempo.brace) {
-      phases.push(breathe(rep), { kind: 'brace', word: 'Brace', rep, sec: BRACE_SEC, from: 1, to: 1 })
+      phases.push(breathe(rep), { kind: 'brace', word: 'Brace', move: 'Tighten up', rep, sec: BRACE_SEC, from: 1, to: 1 })
     }
     phases.push(...(tempo.first === 'lift' ? [lift(rep), lower(rep)] : [lower(rep), lift(rep)]))
   }
@@ -60,7 +62,7 @@ export function pacerAt(phases: Phase[], elapsedMs: number): PacerPosition | nul
     const ms = p.sec * 1000
     if (elapsed < start + ms) {
       const fill = p.from + (p.to - p.from) * ((elapsed - start) / ms)
-      return { index, kind: p.kind, word: p.word, rep: p.rep, fill }
+      return { index, kind: p.kind, word: p.word, move: p.move, rep: p.rep, fill }
     }
     start += ms
   }
