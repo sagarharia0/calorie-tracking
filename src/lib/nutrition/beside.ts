@@ -12,7 +12,7 @@ const PROTEIN_GAP_G = 10
 
 export type Week = {
   start: DateKey // Monday
-  best: number
+  best: number // where reps are counted, the most at addedKg
   addedKg: number | null // where reps are counted, the weight added to your body
   food: FoodAverage
   bodyKg: number | null
@@ -47,11 +47,14 @@ export function besideFood({ exerciseId, workouts, days, goals, weights, today }
   }
   const weeks = [...byWeek].map(([start, sessions]): Week => {
     const end = addDays(start, 6)
+    // Reps only compare at the same weight, so judge the heaviest sets alone.
+    const topKg = Math.max(...sessions.map((s) => s.topKg))
+    const topReps = sessions.flatMap((s) => s.sets).filter((s) => s.kg === topKg).map((s) => s.reps)
     const weighIns = weightsBetween(weights, start, end)
     return {
       start,
-      best: round1(Math.max(...sessions.map(valueOf))),
-      addedKg: byReps ? Math.max(...sessions.map((s) => s.topKg)) : null,
+      best: byReps ? Math.max(...topReps) : round1(Math.max(...sessions.map(valueOf))),
+      addedKg: byReps ? topKg : null,
       food: averageFood(days.filter((d) => d.date >= start && d.date <= end), goals, today),
       bodyKg: weighIns.length > 0 ? round1(mean(weighIns.map((w) => w.kg))) : null,
     }

@@ -172,22 +172,29 @@ describe('beside an exercise', () => {
     ])
   })
 
-  const lift = (exerciseId: string, sets: [number, number][]) => {
-    const workouts = sets.map(([kg, reps], i) => ({
-      ...gym(addDays('2026-01-05', i * 7), kg), exercises: [{ exerciseId, name: '', sets: [{ kg, reps }] }],
+  const lift = (exerciseId: string, sessions: [number, number][][]) => {
+    const workouts = sessions.map((sets, i) => ({
+      ...gym(addDays('2026-01-05', i * 7), 0),
+      exercises: [{ exerciseId, name: '', sets: sets.map(([kg, reps]) => ({ kg, reps })) }],
     }) as unknown as Workout).reverse()
-    const days = run('2026-01-05', sets.length * 7, (d, i) => day(d, 2200, Math.floor(i / 7) % 2 ? 150 : 100))
+    const days = run('2026-01-05', sessions.length * 7, (d, i) => day(d, 2200, Math.floor(i / 7) % 2 ? 150 : 100))
     return besideFood({ exerciseId, workouts, days, goals: [goal('2026-01-01')], weights: [], today: '2027-01-01' })!
   }
   it('counts weeks where every set was over 12 reps', () => {
-    const b = lift('lateral-raise', [12, 13, 14, 15, 12, 13, 14, 15, 12].map((reps, i) => [i < 4 ? 8 : 10, reps]))
+    const b = lift('lateral-raise', [12, 13, 14, 15, 12, 13, 14, 15, 12].map((reps, i) => [[i < 4 ? 8 : 10, reps]]))
     expect(b.weeks).toHaveLength(9)
     expect(compareProtein(b.weeks, '2027-01-01').kind).toBe('compared')
   })
   it("doesn't count adding weight to a bodyweight exercise as a step back", () => {
-    const b = lift('pull-up', [[0, 8], [0, 9], [0, 10], [2.5, 5], [2.5, 6], [2.5, 7], [2.5, 8], [2.5, 9], [2.5, 10], [5, 5]])
+    const b = lift('pull-up', [
+      [[0, 8]], [[0, 9]], [[0, 10]], [[2.5, 5]], [[2.5, 6]], [[2.5, 7]], [[2.5, 8]], [[2.5, 9]], [[2.5, 10]], [[5, 5]],
+    ])
     expect(b.weeks[3]).toMatchObject({ best: 5, addedKg: 2.5 })
     expect(compareProtein(b.weeks, '2027-01-01')).toEqual({ kind: 'more-weeks', have: 7 })
+  })
+  it('judges bodyweight reps at the heaviest weight only', () => {
+    const b = lift('pull-up', [[[5, 5], [0, 10]], [[5, 6], [5, 6]]])
+    expect(b.weeks).toMatchObject([{ best: 5, addedKg: 5 }, { best: 6, addedKg: 5 }])
   })
 
   const weeks = (proteins: number[], gain: (p: number) => number): Week[] => {

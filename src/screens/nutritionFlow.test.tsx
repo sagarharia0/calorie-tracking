@@ -170,3 +170,16 @@ it('locks the form while a slow save finishes, so the next entry is safe', async
   await act(async () => finish())
   expect([kg, date].map((el) => (el as HTMLInputElement).disabled)).toEqual([false, false])
 })
+
+it('never tells someone eating over their target to eat up to it', () => {
+  h.goals = [{ id: 'g', effectiveFrom: addDays(today, -14), kcal: 2200, carbsPct: 45, proteinPct: 25, fatPct: 30 }]
+  h.weights = fortnight((date, i) => ({ date, kg: 75 - i * 0.2 }))
+  const eat = (kcal: number) => {
+    h.days = fortnight((date, i) => ({ id: date, date, labelIds: [], totals: { kcal: i < 7 ? kcal : 0, p_g: 140 } }))
+    cleanup()
+    open('/goals')
+    return screen.getByRole('region', { name: 'Two-week review' }).textContent
+  }
+  expect(eat(2600)).toContain('good for muscle. Only 7 full days')
+  expect(eat(1900)).toContain('so eat up to your target. Only 7 full days')
+})
