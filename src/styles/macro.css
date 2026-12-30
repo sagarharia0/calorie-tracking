@@ -380,3 +380,31 @@ input[type="number"] {
   width: 28px; height: 28px;
   border: 2px solid #fff;
 }
+
+/* Technique pictures: the halfway frame fades in and out over the start frame.
+   With reduced motion they sit side by side instead. */
+.tech-frames {
+  display: grid;
+  border-radius: var(--r-card);
+  overflow: hidden;
+  background: #050608;
+}
+.tech-frame { grid-area: 1 / 1; position: relative; background: #050608; }
+.tech-frame svg { display: block; width: 100%; height: auto; max-height: 44vh; }
+.tech-frame .pill { position: absolute; left: 10px; bottom: 10px; }
+.tech-frame.end { animation: tech-fade 4s ease-in-out infinite; }
+@keyframes tech-fade {
+  0%, 38% { opacity: 0; }
+  50%, 88% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.tech-marks { fill: none; stroke: var(--fat); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.tech-marks text {
+  fill: #fff; stroke: #050608; stroke-width: 6; paint-order: stroke;
+  font-size: 28px; font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tech-frames { grid-template-columns: 1fr 1fr; gap: 2px; }
+  .tech-frame { grid-area: auto; }
+  .tech-frame.end { animation: none; }
+}

@@ -16,7 +16,9 @@ export default defineConfig({
       devOptions: { enabled: false },
       workbox: {
         // Don't precache the manifest itself — it's served fresh.
-        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
+        // WebP is the technique pictures (about 400 KB). They're cached after the
+        // first load, so they work offline without slowing it down.
+        globPatterns: ['**/*.{js,css,html,svg,woff2,webp}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/__/],
         // Firebase + Cloud Functions calls are network-only by intent.
