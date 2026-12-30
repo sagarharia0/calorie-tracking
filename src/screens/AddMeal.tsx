@@ -33,9 +33,10 @@ type ItemDraft = {
   p_g: string
   f_g: string
   foodId?: string
-  pantryId?: string
-  pantryAmount?: number
-  pantryFoodId?: string // the food that came from stock, kept through a rename
+  // Where a logged item came from in "What I have in". Never changed while
+  // editing: `swapped` says whether a different food is picked right now.
+  stock?: { pantryId: string; amount: number; foodId?: string }
+  swapped?: boolean
   barcode?: string
   saveAsFood: boolean
 }
@@ -86,9 +87,9 @@ const itemToDraft = (it: MealItem): ItemDraft => ({
   p_g: String(it.p_g),
   f_g: String(it.f_g),
   foodId: it.foodId,
-  pantryId: it.pantryId,
-  pantryAmount: it.pantryAmount,
-  pantryFoodId: it.pantryId ? it.foodId : undefined,
+  stock: it.pantryId
+    ? { pantryId: it.pantryId, amount: it.pantryAmount ?? 0, foodId: it.foodId }
+    : undefined,
   barcode: it.barcode,
   saveAsFood: false,
 })
@@ -177,7 +178,7 @@ export default function AddMeal() {
   // Editing the name detaches the row from its picked food (if any) — the food
   // was a prefill source, not a binding. Macro/amount edits keep the link, so
   // useCount still bumps when user saves with a tweaked amount. A rename also keeps
-  // pantryId: it's still the same food out of the cupboard.
+  // the stock link: it's still the same food out of the cupboard.
   const onNameChange = (idx: number, name: string) =>
     updateItem(idx, { name, foodId: undefined })
 
@@ -194,8 +195,7 @@ export default function AddMeal() {
       f_g: String(p.f_g),
       barcode: f.barcode,
       foodId: f.id,
-      // Picking the same food again only recalculates it.
-      pantryId: f.id === current.pantryFoodId ? current.pantryId : undefined,
+      swapped: f.id !== current.stock?.foodId,
       saveAsFood: false,
     })
     setFocusIdx(null)
@@ -257,10 +257,10 @@ export default function AddMeal() {
           f_g: toInt(draft.f_g),
           ...(draft.barcode ? { barcode: draft.barcode } : {}),
           // Servings can't be turned into grams, so the amount taken stays as it was.
-          ...(draft.pantryId
+          ...(draft.stock && !draft.swapped
             ? {
-                pantryId: draft.pantryId,
-                pantryAmount: draft.unit === 'serving' ? (draft.pantryAmount ?? 0) : Math.round(amt),
+                pantryId: draft.stock.pantryId,
+                pantryAmount: draft.unit === 'serving' ? draft.stock.amount : Math.round(amt),
               }
             : {}),
         }

@@ -145,9 +145,10 @@ it.each([
 })
 
 it.each([
-  ['the same food', 'Fage Yoghurt', 'p1'],
-  ['a different food', 'Rice', undefined],
-])('picking %s while editing', async (_, pick, pantryId) => {
+  ['the same food', ['Fage Yoghurt'], 'p1'],
+  ['a different food', ['Rice'], undefined],
+  ['the wrong food, then the right one', ['Rice', 'Fage Yoghurt'], 'p1'],
+])('picking %s while editing', async (_, picks, pantryId) => {
   h.library = [saved, { ...saved, id: 'rice', name: 'Rice', barcode: undefined }]
   const item = { name: 'Fage Yoghurt', foodId: 'saved', pantryId: 'p1', pantryAmount: 200, amount: 200, unit: 'g', kcal: 108, c_g: 6, p_g: 21, f_g: 0 }
   h.getMeal.mockResolvedValue({ id: 'm1', type: 'Lunch', time: Timestamp.fromMillis(1), ...item, items: [item] })
@@ -161,9 +162,11 @@ it.each([
   )
   const name = await screen.findByDisplayValue('Fage Yoghurt')
   fireEvent.change(screen.getByPlaceholderText('150'), { target: { value: '150' } })
-  fireEvent.focus(name)
-  fireEvent.change(name, { target: { value: pick.slice(0, 4) } })
-  fireEvent.mouseDown(screen.getByText(pick))
+  for (const pick of picks) {
+    fireEvent.focus(name)
+    fireEvent.change(name, { target: { value: pick.slice(0, 4) } })
+    fireEvent.mouseDown(screen.getByText(pick))
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Update' }))
   await screen.findByText('saved')
   const [updated] = (h.updateMeal.mock.calls as unknown as [string, string, string, { items: { pantryId?: string; pantryAmount?: number }[] }][])[0][3].items
