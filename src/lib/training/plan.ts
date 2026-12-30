@@ -3,7 +3,7 @@ import { BRACE_SEC, BREATH_SEC } from './pacer'
 
 // Exercises in the same swap group train the same thing, so either will do
 // when a machine is busy.
-type SwapGroup =
+export type SwapGroup =
   | 'pulldown' | 'row' | 'press' | 'side-delt' | 'rear-delt' | 'biceps' | 'triceps'
   | 'squat' | 'hinge' | 'leg-curl' | 'calves'
 
@@ -107,7 +107,7 @@ export const PLAN: PlanDay[] = [
     name: 'Back width + chest',
     exercises: [
       { id: 'lat-pulldown', sets: 3 },
-      { id: 'incline-db-press', sets: 3 },
+      { id: 'incline-db-press', sets: 5 },
       { id: 'chest-supported-row', sets: 3 },
       { id: 'lateral-raise', sets: 3 },
       { id: 'biceps-curl', sets: 2 },
@@ -118,7 +118,7 @@ export const PLAN: PlanDay[] = [
     id: 'B',
     name: 'Legs + arms',
     exercises: [
-      { id: 'squat', sets: 3 },
+      { id: 'squat', sets: 5 },
       { id: 'romanian-deadlift', sets: 3 },
       { id: 'leg-curl', sets: 2 },
       { id: 'hammer-curl', sets: 3 },

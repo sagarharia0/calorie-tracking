@@ -1,0 +1,265 @@
+import { addDays } from '../dateKey'
+import type { DateKey, Workout } from '../../types/firestore'
+import { MUSCLES, fullWeeks, plannedMuscleSets, weeklyMuscleSets, type Muscle } from './muscles'
+import { EXERCISES, alternativesFor, getExercise, type Exercise, type SwapGroup } from './plan'
+import { WEEKLY_GOAL, isStrength, lastSetsFor, nextTarget, weekProgress, type Target } from './progress'
+import { compareSets, daysBetween, entriesFor, plateauFor, strength, topSets, type Plateau, type Score } from './score'
+import { exerciseName } from './stats'
+
+const RECENT_DAYS = 28
+
+// ─── What to do about one exercise ──────────────────────────────
+
+export type Advice = {
+  kind: 'coasting' | 'stalled'
+  text: string // what's happening and one next step
+  target?: { kg: number; reps: number } // when the step is a different weight or rep count
+}
+
+const trimKg = (kg: number) => Math.round(kg * 100) / 100
+
+function coastingAdvice(ex: Exercise | undefined, { sessions, latest }: Plateau): Advice {
+  const id = ex?.id ?? ''
+  const { load, reps } = topSets(id, latest.sets)
+  const start = `Same weight and reps for ${sessions} sessions, with reps to spare.`
+  const best = Math.max(...reps)
+  if (ex && (load > 0 || best >= ex.reps[1])) {
+    const target = { kg: trimKg(load + ex.stepKg), reps: ex.reps[0] }
+    return { kind: 'coasting', target, text: `${start} Try ${target.kg} kg for ${target.reps} reps a set.` }
+  }
+  const target = ex && { kg: load, reps: Math.min(ex.reps[1], best + 2) }
+  return { kind: 'coasting', target, text: `${start} Try ${target?.reps ?? best + 2} reps a set.` }
+}
+
+const LONG_STALL = 6
+
+function stallAdvice(ex: Exercise | undefined, { sessions, latest }: Plateau): Advice {
+  const { load, reps } = topSets(ex?.id ?? '', latest.sets)
+  const start = `No progress for ${sessions} sessions, and you're working hard.`
+  const swap = ex && alternativesFor(ex.id)[0]
+  const lighterBy = ex ? Math.max(ex.stepKg, Math.round((load * 0.1) / ex.stepKg) * ex.stepKg) : 0
+  const canGoLighter = !!ex && load > lighterBy
+
+  if (swap && (sessions >= LONG_STALL || !canGoLighter)) {
+    return { kind: 'stalled', text: `${start} Swap it for ${swap.name} for a few weeks.` }
+  }
+  if (reps.length >= 3 && reps[reps.length - 1] <= reps[0] * 0.7) {
+    return { kind: 'stalled', text: `${start} Your later sets drop off, so rest a minute longer between them.` }
+  }
+  if (ex && canGoLighter) {
+    const target = { kg: trimKg(load - lighterBy), reps: ex.reps[0] }
+    return { kind: 'stalled', target, text: `${start} Take a lighter week: ${target.kg} kg for ${target.reps} reps a set, then build back up.` }
+  }
+  return { kind: 'stalled', text: `${start} Take a lighter week, then build back up.` }
+}
+
+export function adviceFor(workouts: Workout[], exerciseId: string): Advice | null {
+  const plateau = plateauFor(exerciseId, entriesFor(workouts, exerciseId))
+  if (!plateau) return null
+  const ex = getExercise(exerciseId)
+  return plateau.kind === 'coasting' ? coastingAdvice(ex, plateau) : stallAdvice(ex, plateau)
+}
+
+// ─── A first weight, from a similar exercise ────────────────────
+
+const STALE_DAYS = 56
+
+// Ratios between exercises differ too much from person to person to assume one.
+// So this uses the owner's own: how the two compared when both were being done.
+export function guessFromSimilar(ex: Exercise, workouts: Workout[]): { kg: number; from: string } | null {
+  if (ex.bodyweight) return null
+  const usable = (id: string) =>
+    entriesFor(workouts, id)
+      .filter((e) => e.sets.length > 0 && !e.easy && !e.hurt)
+      .map((e) => ({ date: e.date, ...topSets(id, e.sets) }))
+      .filter((e) => e.load > 0)
+      .map((e) => ({ ...e, strength: strength(e.load, e.reps) }))
+  const newest = workouts[0]?.date
+  const own = usable(ex.id)
+  const roundDown = (kg: number) => trimKg(Math.floor(kg / ex.stepKg + 1e-9) * ex.stepKg)
+
+  for (const other of alternativesFor(ex.id).filter((o) => !o.bodyweight)) {
+    const theirs = usable(other.id)
+    const now = theirs.at(-1)
+    if (!now || daysBetween(now.date, newest) > RECENT_DAYS) continue
+
+    const ratios = own.flatMap((a) => {
+      const near = theirs.filter((b) => Math.abs(daysBetween(a.date, b.date)) <= RECENT_DAYS)
+      return near.length > 0 ? [a.strength / near[near.length - 1].strength] : []
+    }).sort((a, b) => a - b)
+    let kg = 0
+    if (ratios.length > 0) {
+      // The weight they could lift for a couple more reps than the target.
+      const ratio = ratios[Math.floor(ratios.length / 2)]
+      kg = roundDown((ratio * now.strength) / (1 + (ex.reps[0] + 2) / 30))
+    } else if (own.length === 0 && ex.perDumbbell && other.perDumbbell) {
+      // The same dumbbells and never done before: start one size down.
+      kg = roundDown(now.load - ex.stepKg)
+    }
+    if (kg > 0) return { kg, from: other.name }
+  }
+  return null
+}
+
+// ─── The target for the next session ────────────────────────────
+
+export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[]): Target {
+  const fill = (reps: number) => Array.from({ length: setCount }, () => reps)
+  const target = nextTarget(ex, setCount, lastSetsFor(workouts, ex.id))
+  const latest = entriesFor(workouts, ex.id).at(-1)
+
+  if (latest?.hurt) {
+    return {
+      kg: target.kg === null ? null : trimKg(Math.max(0, topSets(ex.id, lastSetsFor(workouts, ex.id) ?? []).load - ex.stepKg)),
+      reps: fill(ex.reps[0]),
+      note: 'This hurt last time. Go lighter, and swap or skip it if it hurts again.',
+    }
+  }
+  const newest = workouts[0]?.date
+  if (!latest || daysBetween(latest.date, newest) > STALE_DAYS) {
+    const guess = guessFromSimilar(ex, workouts)
+    if (guess) {
+      return { kg: guess.kg, reps: fill(ex.reps[0]), note: `A guess from your ${guess.from.toLowerCase()}. Change it if it feels wrong.` }
+    }
+  }
+  const advice = adviceFor(workouts, ex.id)
+  if (!advice) return target
+  return advice.target
+    ? { kg: advice.target.kg, reps: fill(advice.target.reps), note: advice.text }
+    : { ...target, note: advice.text }
+}
+
+// ─── Everything worth saying, most useful first ─────────────────
+
+export type Finding = {
+  kind: 'stalled-together' | 'coasting' | 'stalled' | 'press-ahead' | 'neglected' | 'consistency'
+  title: string
+  text: string
+}
+
+const groupOf = (id: string) => getExercise(id)?.group
+
+// How much stronger a group of exercises got between the last four weeks and
+// the four before, using only exercises done in both. Null if there are none.
+function groupChange(workouts: Workout[], group: SwapGroup, today: DateKey): number | null {
+  const middle = addDays(today, -RECENT_DAYS)
+  const start = addDays(middle, -RECENT_DAYS)
+  const changes = EXERCISES.filter((e) => e.group === group && !e.bodyweight).flatMap((e) => {
+    const best = (from: DateKey, to: DateKey) => Math.max(0, ...entriesFor(workouts, e.id)
+      .filter((x) => x.date > from && x.date <= to && x.sets.length > 0 && !x.easy && !x.hurt)
+      .map((x) => topSets(e.id, x.sets))
+      .map((x) => strength(x.load, x.reps)))
+    const before = best(start, middle)
+    const now = best(middle, today)
+    return before > 0 && now > 0 ? [now / before - 1] : []
+  })
+  return changes.length > 0 ? changes.reduce((a, b) => a + b, 0) / changes.length : null
+}
+
+const PRESS_AHEAD = 0.1 // smaller gaps are within the noise of the estimate
+
+function recentExercises(workouts: Workout[], today: DateKey): string[] {
+  const from = addDays(today, -RECENT_DAYS)
+  return [...new Set(
+    workouts.filter(isStrength).filter((w) => w.date > from).flatMap((w) => w.exercises.map((e) => e.exerciseId)),
+  )]
+}
+
+export function findingsFor(workouts: Workout[], today: DateKey): Finding[] {
+  const findings: Finding[] = []
+  const advice = recentExercises(workouts, today).flatMap((id) => {
+    const a = adviceFor(workouts, id)
+    return a ? [{ id, name: exerciseName(id, workouts), ...a }] : []
+  })
+  const stalled = advice.filter((a) => a.kind === 'stalled')
+  const press = stalled.find((a) => groupOf(a.id) === 'press')
+  const triceps = stalled.find((a) => groupOf(a.id) === 'triceps')
+  const together = press && triceps ? [press, triceps] : []
+  if (press && triceps) {
+    findings.push({
+      kind: 'stalled-together',
+      title: `${press.name} and ${triceps.name.toLowerCase()} are stuck together`,
+      text: 'Both need your triceps, so tired triceps may be holding them back. Take a lighter week on both.',
+    })
+  }
+  for (const a of [...advice.filter((x) => x.kind === 'coasting'), ...stalled.filter((x) => !together.includes(x))]) {
+    findings.push({ kind: a.kind, title: a.kind === 'coasting' ? `${a.name}: ready for more` : `${a.name}: stuck`, text: a.text })
+  }
+
+  const pressChange = groupChange(workouts, 'press', today)
+  const rowChange = groupChange(workouts, 'row', today)
+  if (pressChange !== null && rowChange !== null && pressChange > 0 && pressChange - rowChange >= PRESS_AHEAD) {
+    findings.push({
+      kind: 'press-ahead',
+      title: 'Pressing is pulling ahead of rowing',
+      text: 'Your presses are improving faster than your rows. Give rows your best effort for the next few weeks.',
+    })
+  }
+
+  const week = consistency(workouts, today)
+  const neglected = neglectedMuscles(workouts, today)
+  if (neglected.length > 0) {
+    findings.push({
+      kind: 'neglected',
+      title: `${neglected[0].muscle}: falling behind`,
+      text: `About ${neglected[0].actual} sets a week lately, against ${neglected[0].planned} in the plan. Don't skip the exercises for it.`,
+    })
+  }
+  if (week.weeks >= 2 && week.gymWeeks * 2 < week.weeks) {
+    findings.push({
+      kind: 'consistency',
+      title: 'Getting there is the next win',
+      text: `You reached ${WEEKLY_GOAL.gym} gym sessions in ${week.gymWeeks} of the last ${week.weeks} weeks. Aim for ${WEEKLY_GOAL.gym} this week.`,
+    })
+  }
+  return findings
+}
+
+// ─── Trends ─────────────────────────────────────────────────────
+
+// How many recent weeks reached each part of the weekly goal.
+export function consistency(workouts: Workout[], today: DateKey) {
+  const { from, weeks } = fullWeeks(workouts, today)
+  const totals = Array.from({ length: weeks }, (_, i) => weekProgress(workouts, addDays(from, 7 * i)))
+  return {
+    weeks,
+    gymWeeks: totals.filter((t) => t.gym >= WEEKLY_GOAL.gym).length,
+    cardioWeeks: totals.filter((t) => t.cardio >= WEEKLY_GOAL.cardio).length,
+  }
+}
+
+// Exercises done at least twice in four weeks: the first time against the latest.
+export function fourWeekProgress(workouts: Workout[], today: DateKey): { up: number; total: number } {
+  const from = addDays(today, -RECENT_DAYS)
+  const changes = recentExercises(workouts, today).flatMap((id) => {
+    const recent = entriesFor(workouts, id).filter((e) => e.date > from && e.sets.length > 0 && !e.easy && !e.hurt)
+    return recent.length >= 2 ? [compareSets(id, recent[0].sets, recent[recent.length - 1].sets)] : []
+  })
+  return { up: changes.filter((c) => c === 'up').length, total: changes.length }
+}
+
+// Muscles getting far fewer sets than planned, even allowing for missed
+// sessions, so it points at skipped exercises and not at a quiet month.
+export function neglectedMuscles(workouts: Workout[], today: DateKey) {
+  const actual = weeklyMuscleSets(workouts, today)
+  if (!actual || fullWeeks(workouts, today).weeks < 2) return []
+  const planned = plannedMuscleSets()
+  const total = (sets: Record<Muscle, number>) => MUSCLES.reduce((sum, m) => sum + sets[m], 0)
+  const overall = total(actual) / total(planned)
+  return MUSCLES
+    .map((muscle) => ({ muscle, actual: actual[muscle], planned: planned[muscle], share: actual[muscle] / planned[muscle] }))
+    .filter((m) => m.share < 0.6 && m.share < overall * 0.75)
+    .sort((a, b) => a.share - b.share)
+}
+
+// ─── What Claude gets to put into words ─────────────────────────
+
+// Finished sentences only, so there's nothing left to work out. Anything about
+// pain stays on the phone.
+export function factsFor(name: string, score: Score, findings: Finding[]): string[] {
+  return [
+    `Workout: ${name.slice(0, 80)}. Score: ${score.total} out of 100.`,
+    ...score.parts.map((p) => `${p.label}, ${p.points} of ${p.max} points. ${p.why}`),
+    ...findings.slice(0, 2).map((f) => `${f.title}. ${f.text}`.slice(0, 400)),
+  ]
+}

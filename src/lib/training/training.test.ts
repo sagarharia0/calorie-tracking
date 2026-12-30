@@ -24,7 +24,7 @@ describe('plan', () => {
 })
 
 it('estimates session length from the pace of each exercise', () => {
-  expect(PLAN.map(estimateMinutes)).toEqual([53, 52, 58])
+  expect(PLAN.map(estimateMinutes)).toEqual([59, 58, 58])
 })
 
 describe('nextTarget', () => {

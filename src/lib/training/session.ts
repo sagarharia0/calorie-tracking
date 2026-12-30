@@ -1,8 +1,9 @@
-import type { PlanDayId, StrengthWorkout, Workout, WorkoutExercise, WorkoutSet } from '../../types/firestore'
+import type { PlanDayId, RepsLeft, StrengthWorkout, Workout, WorkoutExercise, WorkoutSet } from '../../types/firestore'
 import { Timestamp } from 'firebase/firestore'
 import { dateKey } from '../dateKey'
 import { EXERCISES, getExercise, type PlanDay } from './plan'
-import { lastSetsFor, nextTarget } from './progress'
+import { coachedTarget } from './coach'
+import { lastSetsFor } from './progress'
 
 // The workout in progress. Kept in localStorage so it survives the phone
 // closing the app mid-session; only the finished workout goes to Firestore.
@@ -12,6 +13,9 @@ export type SessionExercise = {
   name: string
   note?: string
   sets: SessionSet[]
+  plannedSets?: number // from the plan, and kept when it's swapped
+  repsLeft?: RepsLeft
+  hurt?: boolean
 }
 export type Session = {
   id: string // the workout's id, fixed at start so retrying a save can't duplicate it
@@ -19,6 +23,8 @@ export type Session = {
   planDay?: PlanDayId
   startedAt: number
   restEndsAt?: number
+  plannedSets?: number // the whole plan day
+  easy?: boolean
   exercises: SessionExercise[]
 }
 
@@ -38,7 +44,7 @@ export const clearSession = (uid: string) => localStorage.removeItem(key(uid))
 export function buildExercise(id: string, setCount: number, history: Workout[]): SessionExercise {
   const ex = getExercise(id)
   if (!ex) throw new Error(`Unknown exercise: ${id}`)
-  const t = nextTarget(ex, setCount, lastSetsFor(history, id))
+  const t = coachedTarget(ex, setCount, history)
   return {
     exerciseId: id,
     name: ex.name,
@@ -70,9 +76,11 @@ export function newSession(id: string, day: PlanDay | null, history: Workout[]):
   return {
     id,
     name: day ? day.name : 'Own workout',
-    ...(day ? { planDay: day.id } : {}),
+    ...(day ? { planDay: day.id, plannedSets: day.exercises.reduce((sum, e) => sum + e.sets, 0) } : {}),
     startedAt: Date.now(),
-    exercises: day ? day.exercises.map((e) => buildExercise(e.id, e.sets, history)) : [],
+    exercises: day
+      ? day.exercises.map((e) => ({ ...buildExercise(e.id, e.sets, history), plannedSets: e.sets }))
+      : [],
   }
 }
 
@@ -86,14 +94,19 @@ export function canTick(exerciseId: string, set: SessionSet): boolean {
   return Number.isInteger(reps) && reps > 0 && kg >= 0 && (set.kg.trim() !== '' || blankOk)
 }
 
+export const allDone = (e: SessionExercise) => e.sets.length > 0 && e.sets.every((s) => s.done)
+
 export function toWorkout(s: Session, finishedAt: Date): Omit<StrengthWorkout, 'id'> {
   const exercises: WorkoutExercise[] = s.exercises
     .map((e) => ({
       exerciseId: e.exerciseId,
       name: e.name,
       sets: e.sets.filter((x) => x.done).map((x) => ({ kg: Number(x.kg), reps: Number(x.reps) })),
+      ...(e.plannedSets ? { plannedSets: e.plannedSets } : {}),
+      ...(e.repsLeft && allDone(e) && !e.hurt ? { repsLeft: e.repsLeft } : {}),
+      ...(e.hurt ? { hurt: true } : {}),
     }))
-    .filter((e) => e.sets.length > 0)
+    .filter((e) => e.sets.length > 0 || e.hurt)
   return {
     kind: 'strength',
     name: s.name,
@@ -102,5 +115,7 @@ export function toWorkout(s: Session, finishedAt: Date): Omit<StrengthWorkout, '
     startedAt: Timestamp.fromMillis(s.startedAt),
     finishedAt: Timestamp.fromDate(finishedAt),
     exercises,
+    ...(s.plannedSets ? { plannedSets: s.plannedSets } : {}),
+    ...(s.easy ? { easy: true } : {}),
   }
 }

@@ -168,10 +168,16 @@ export type PlanDayId = 'A' | 'B' | 'C'
 
 export type WorkoutSet = { kg: number; reps: number }
 
+// "How many more could you have done?" after an exercise's last set.
+export type RepsLeft = '0' | '1-2' | '3-4' | '5+'
+
 export type WorkoutExercise = {
   exerciseId: string // catalogue id, or `custom:<name>` for anything else
   name: string
-  sets: WorkoutSet[] // completed sets only
+  sets: WorkoutSet[] // completed sets only; can be empty if it hurt
+  plannedSets?: number // from the plan, so missing on own workouts and older ones
+  repsLeft?: RepsLeft
+  hurt?: boolean // stopped because of pain, so it's never scored
 }
 
 type WorkoutBase = {
@@ -186,6 +192,8 @@ export type StrengthWorkout = WorkoutBase & {
   planDay?: PlanDayId
   finishedAt: Timestamp // same as startedAt when the length isn't known
   exercises: WorkoutExercise[]
+  plannedSets?: number // the whole plan day, including exercises that were skipped
+  easy?: boolean // meant to be light: ill, tired or coming back
 }
 
 export type CardioWorkout = WorkoutBase & {
