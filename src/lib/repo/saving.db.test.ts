@@ -16,8 +16,8 @@ import type { PantryItem } from '../../types/firestore'
 import { db } from '../firebase'
 import { getDay } from './days'
 import { addFood, bumpFoodUse, getFood } from './foods'
-import { deleteWorkout, saveWorkout, subscribeToWorkouts } from './workouts'
 import { removeItem, savePurchase, subscribeToPantry } from './pantry'
+import { deleteWorkout, deleteWorkouts, saveWorkout, saveWorkouts, subscribeToWorkouts } from './workouts'
 import { addMeal, deleteMeal, listMeals, updateMeal } from './meals'
 
 const uid = 'test-user'
@@ -150,4 +150,39 @@ it('saves a purchase, and keeps stock in step with meals, offline included', asy
   expect(await stock()).toEqual([])
 
   await expect(savePurchase('someone-else', plan)).rejects.toThrow()
+})
+
+it('imports more than one batch, twice without duplicates, and offline', async () => {
+  setOnline(true)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const list = Array.from({ length: 450 }, (_, i) => ({
+    id: `strong-${i}`, kind: 'strength' as const, name: 'Gym', date: '2025-01-01',
+    startedAt: Timestamp.fromMillis(i + 10), finishedAt: Timestamp.fromMillis(i + 20), exercises: [],
+  }))
+  const imported = () =>
+    new Promise<number>((resolve, reject) => {
+      const stop = subscribeToWorkouts(uid, (w) => {
+        resolve(w.filter((x) => x.id.startsWith('strong-')).length)
+        queueMicrotask(() => stop())
+      }, reject)
+    })
+  await saveWorkouts(uid, list)
+  await saveWorkouts(uid, list)
+  await waitForPendingWrites(db)
+  expect(await imported()).toBe(450)
+  await deleteWorkouts(uid, list.map((w) => w.id))
+  await waitForPendingWrites(db)
+  expect(await imported()).toBe(0)
+
+  setOnline(false)
+  await disableNetwork(db)
+  const started = Date.now()
+  await saveWorkouts(uid, list)
+  expect(Date.now() - started).toBeLessThan(1000)
+  await enableNetwork(db)
+  await waitForPendingWrites(db)
+  expect(await imported()).toBe(450)
+
+  setOnline(true)
+  await expect(saveWorkouts('someone-else', list.slice(0, 1))).rejects.toThrow()
 })

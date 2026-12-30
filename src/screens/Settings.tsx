@@ -53,6 +53,14 @@ export default function Settings() {
           current={diet}
         />
 
+        <div className="section-title" style={{ padding: '20px 4px 8px' }}>Workouts</div>
+        <Row
+          icon="dumbbell"
+          title="Import from Strong"
+          subtitle="Bring in your past workouts"
+          onClick={() => navigate('/settings/import')}
+        />
+
         <div className="section-title" style={{ padding: '20px 4px 8px' }}>Account</div>
 
         <div

@@ -42,3 +42,11 @@ export function formatShortDate(input: DateKey | Date): string {
 export function formatLongDate(input: DateKey | Date): string {
   return LONG_DATE_FMT.format(typeof input === 'string' ? parseKey(input) : input)
 }
+
+const YEAR_DATE_FMT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+export const formatYearDate = (key: DateKey): string => YEAR_DATE_FMT.format(parseKey(key))
+
+// Weekday for this year's dates, the year for older ones.
+export const formatPastDate = (key: DateKey, today: DateKey = todayKey()): string =>
+  key.slice(0, 4) === today.slice(0, 4) ? formatShortDate(key) : formatYearDate(key)

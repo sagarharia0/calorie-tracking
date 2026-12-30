@@ -182,7 +182,7 @@ type WorkoutBase = {
 export type StrengthWorkout = WorkoutBase & {
   kind: 'strength'
   planDay?: PlanDayId
-  finishedAt: Timestamp
+  finishedAt: Timestamp // same as startedAt when the length isn't known
   exercises: WorkoutExercise[]
 }
 
