@@ -37,10 +37,10 @@ function coastingAdvice(id: string, ex: Exercise | undefined, { sessions, latest
 
 const LONG_STALL = 6
 
-function stallAdvice(id: string, ex: Exercise | undefined, { sessions, latest }: Plateau, hurting: Set<string>): Advice {
+function stallAdvice(id: string, ex: Exercise | undefined, { sessions, latest }: Plateau, avoid: Set<string>): Advice {
   const { load, reps } = topSets(id, latest.sets)
   const start = `No progress for ${sessions} sessions, and you're working hard.`
-  const swap = ex && alternativesFor(ex.id).find((e) => !hurting.has(e.id))
+  const swap = ex && alternativesFor(ex.id).find((e) => !avoid.has(e.id))
   const lighterBy = ex ? Math.max(ex.stepKg, Math.round((load * 0.1) / ex.stepKg) * ex.stepKg) : 0
   const canGoLighter = !!ex && load > lighterBy
 
@@ -74,7 +74,11 @@ export function adviceFor(workouts: Workout[], exerciseId: string, today: DateKe
   const ex = getExercise(exerciseId)
   if (plateau.kind === 'coasting') return coastingAdvice(exerciseId, ex, plateau)
   const since = plateau.latest.date
-  const advice = stallAdvice(exerciseId, ex, plateau, hurtSince(workouts, addDays(since, -RECENT_DAYS)))
+  const from = addDays(since, -RECENT_DAYS)
+  // A swap has to be something new, and nothing that hurts.
+  const doneAlready = workouts.filter(isStrength).filter((w) => w.date >= from && w.date <= since)
+    .flatMap((w) => w.exercises.map((e) => e.exerciseId))
+  const advice = stallAdvice(exerciseId, ex, plateau, new Set([...hurtSince(workouts, from), ...doneAlready]))
   const swapped = advice.swapTo && entriesFor(workouts, advice.swapTo).some((e) => e.date > since)
   return swapped ? null : advice
 }

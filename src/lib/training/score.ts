@@ -49,13 +49,14 @@ export function entriesFor(workouts: Workout[], exerciseId: string): Entry[] {
 }
 
 // Whether doing this exercise today would be the first time back after a break,
-// by the same rules as afterBreak. Cardio in between doesn't end a gym break.
+// by the same rules as afterBreak. Neither cardio nor
+// an easy day ends a break, as targets carry on from the last proper session.
 export function isBackAfterBreak(workouts: Workout[], exerciseId: string, today: DateKey): boolean {
   let next = today
   for (const w of workouts.filter(isStrength)) {
     if (daysBetween(w.date, next) >= GYM_BREAK_DAYS) return true
     next = w.date
-    if (w.exercises.some((e) => e.exerciseId === exerciseId && (e.sets.length > 0 || e.hurt))) {
+    if (!w.easy && w.exercises.some((e) => e.exerciseId === exerciseId && (e.sets.length > 0 || e.hurt))) {
       return daysBetween(w.date, today) >= EXERCISE_BREAK_DAYS
     }
   }

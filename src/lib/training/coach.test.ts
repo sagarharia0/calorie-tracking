@@ -116,6 +116,15 @@ describe('stalled', () => {
     const h = [...flat('0', 6), day(-60, [did('incline-db-press', sets(20, 8), undefined, { hurt: true })])]
     expect(adviceFor(h, 'bench-press')?.text).toContain('Swap it for Chest press machine')
   })
+  it('swaps to something new when following the plan, and keeps saying so', () => {
+    const weeks = Array.from({ length: 6 }, (_, w) => PLAN.map((p, i) => day(w * 7 + i * 2, p.exercises.map((e) =>
+      did(e.id, sets(60, 8, 8, 8), e.id === 'bench-press' || e.id === 'seated-row' ? '0' : undefined))))).flat()
+    const nextA = day(42, PLAN[0].exercises.map((e) => did(e.id, sets(60, 8, 8, 8))))
+    for (const h of [history(...weeks), history(...weeks, nextA)]) {
+      expect(adviceFor(h, 'bench-press')?.text).toContain('Swap it for Chest press machine')
+      expect(adviceFor(h, 'seated-row')?.text).toContain('Take a lighter week') // both rows are in the plan
+    }
+  })
   it('joins up presses and triceps', () => {
     const h = history(...[0, 7, 14].map((n) =>
       day(n, [did('bench-press', sets(60, 8, 8), '0'), did('triceps-pushdown', sets(20, 12, 12), '1-2')])))
@@ -167,6 +176,8 @@ describe('returning after a break', () => {
     const run: Workout = { id: 'run', kind: 'cardio', name: 'Run', date: addDays(START, 11), startedAt: ts, minutes: 30 }
     expect(coachedTarget(squat, 3, history(topped, other(2)), addDays(START, 7)).kg).toBe(62.5)
     expect(coachedTarget(squat, 3, history(topped, other(2), other(12)), addDays(START, 14)).kg).toBe(60)
+    const easyBack = day(30, [did('squat', sets(30, 8))], { easy: true })
+    expect(coachedTarget(squat, 3, [easyBack, topped], addDays(START, 32)).kg).toBe(60)
     expect(coachedTarget(squat, 3, [run, ...history(topped, other(2))], addDays(START, 12)).kg).toBe(60)
   })
   it('drops old advice from the coach card too', () => {
