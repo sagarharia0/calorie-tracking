@@ -35,7 +35,7 @@ type ItemDraft = {
   foodId?: string
   // Where a logged item came from in "What I have in". Never changed while
   // editing: `swapped` says whether a different food is picked right now.
-  stock?: { pantryId: string; amount: number; foodId?: string; name: string }
+  stock?: { pantryId: string; amount: number; foodId?: string; linkedFoodId?: string; name: string }
   swapped?: boolean
   barcode?: string
   saveAsFood: boolean
@@ -88,7 +88,7 @@ const itemToDraft = (it: MealItem): ItemDraft => ({
   f_g: String(it.f_g),
   foodId: it.foodId,
   stock: it.pantryId
-    ? { pantryId: it.pantryId, amount: it.pantryAmount ?? 0, foodId: it.pantryFoodId, name: it.name }
+    ? { pantryId: it.pantryId, amount: it.pantryAmount ?? 0, foodId: it.pantryFoodId, linkedFoodId: it.foodId, name: it.name }
     : undefined,
   barcode: it.barcode,
   saveAsFood: false,
@@ -200,7 +200,8 @@ export default function AddMeal() {
       f_g: String(p.f_g),
       barcode: f.barcode,
       foodId: f.id,
-      swapped: f.id !== current.stock?.foodId,
+      // A renamed item may since have been saved as a food of its own.
+      swapped: f.id !== current.stock?.foodId && f.id !== current.stock?.linkedFoodId,
       saveAsFood: false,
     })
     setFocusIdx(null)

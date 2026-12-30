@@ -149,11 +149,16 @@ it.each([
   ['picking a different food', 'Fage Yoghurt', ['pick Rice'], undefined],
   ['picking the wrong food, then the right one', 'Fage Yoghurt', ['pick Rice', 'pick Fage Yoghurt'], 'p1'],
   ['picking the wrong food, then typing the right one', 'Fage Yoghurt', ['pick Rice', 'type Fage Yoghurt'], 'p1'],
+  ['picking the food it was renamed and saved as', 'My yoghurt', ['pick My yoghurt'], 'p1'],
   ['picking the right food after an earlier rename', 'My yoghurt', ['pick Fage Yoghurt'], 'p1'],
 ])('stock link after %s while editing', async (_, logged, steps, pantryId) => {
-  h.library = [saved, { ...saved, id: 'rice', name: 'Rice', barcode: undefined }]
+  h.library = [
+    saved,
+    { ...saved, id: 'rice', name: 'Rice', barcode: undefined },
+    { ...saved, id: 'renamed', name: 'My yoghurt', barcode: undefined },
+  ]
   const item = {
-    name: logged, pantryId: 'p1', pantryAmount: 200, pantryFoodId: 'saved', amount: 200, unit: 'g',
+    name: logged, foodId: logged === 'My yoghurt' ? 'renamed' : 'saved', pantryId: 'p1', pantryAmount: 200, pantryFoodId: 'saved', amount: 200, unit: 'g',
     kcal: 108, c_g: 6, p_g: 21, f_g: 0,
   }
   h.getMeal.mockResolvedValue({ id: 'm1', type: 'Lunch', time: Timestamp.fromMillis(1), ...item, items: [item] })
