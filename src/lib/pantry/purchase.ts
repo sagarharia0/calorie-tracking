@@ -1,0 +1,210 @@
+import type { Timestamp } from 'firebase/firestore'
+import type { DateKey, Diet, Food, FoodPer100g, PantryItem } from '../../types/firestore'
+import type { ReadProduct } from '../cloud'
+import { editDistance, findSavedFood, words } from '../foodLibrary'
+import type { OffHit } from '../openfoodfacts'
+
+// A product read from a photo, waiting to be checked. Numbers are text while
+// they're being edited. Kept in localStorage so closing the app loses nothing;
+// the photo itself is never kept.
+export type Nutrition = Record<'kcal' | 'c_g' | 'p_g' | 'f_g', string>
+export type Row = {
+  key: string
+  name: string
+  packs: string
+  size: string
+  unit: 'g' | 'ml'
+  sizeEstimated: boolean
+  portion: number
+  pricePence?: number
+  suits: Diet[]
+  source:
+    | { kind: 'saved'; foodId: string }
+    | { kind: 'off'; name: string; barcode: string }
+    | { kind: 'estimate' }
+  nutrition: Nutrition // per 100 g or ml
+  edited: boolean // nutrition typed in by hand
+  estimate: Nutrition // to go back to when the match is wrong
+}
+export type Draft = { boughtOn: DateKey; rows: Row[] }
+
+const key = (uid: string) => `macro:purchase:${uid}`
+
+export function loadDraft(uid: string): Draft | null {
+  try {
+    return JSON.parse(localStorage.getItem(key(uid)) ?? 'null') as Draft | null
+  } catch {
+    return null
+  }
+}
+export const saveDraft = (uid: string, d: Draft) => localStorage.setItem(key(uid), JSON.stringify(d))
+export const clearDraft = (uid: string) => localStorage.removeItem(key(uid))
+
+export const toText = (p: FoodPer100g): Nutrition => {
+  const text = (n: number) => String(Math.round(n * 10) / 10)
+  return { kcal: text(p.kcal), c_g: text(p.c_g), p_g: text(p.p_g), f_g: text(p.f_g) }
+}
+
+const sameWord = (a: string, b: string) =>
+  a === b || (a.length >= 5 && b.length >= 5 && !/\d/.test(a + b) && editDistance(a, b) <= 1)
+
+// The search returns anything sharing a word, so only accept a product when
+// nearly every word agrees both ways and the numbers (0%, 5%) are identical.
+export function bestMatch(name: string, hits: OffHit[]): OffHit | undefined {
+  const wanted = [...new Set(words(name))]
+  const numbers = (list: string[]) => list.filter((w) => /^\d+$/.test(w)).sort().join()
+  let best: { hit: OffHit; score: number } | undefined
+  for (const hit of hits) {
+    const got = [...new Set(words(hit.name))]
+    if (numbers(got) !== numbers(wanted)) continue
+    const shared = wanted.filter((w) => got.some((g) => sameWord(w, g))).length
+    const score = (2 * shared) / (wanted.length + got.length)
+    if (score >= 0.8 && score > (best?.score ?? 0)) best = { hit, score }
+  }
+  return best?.hit
+}
+
+async function toRow(
+  p: ReadProduct,
+  library: Food[],
+  search: (name: string) => Promise<OffHit[]>,
+): Promise<Row> {
+  const row: Row = {
+    key: crypto.randomUUID(),
+    name: p.name,
+    packs: String(p.packs),
+    size: p.packSize > 0 ? String(p.packSize) : '',
+    unit: p.unit,
+    sizeEstimated: p.sizeEstimated,
+    portion: p.portion,
+    ...(p.pricePence ? { pricePence: p.pricePence } : {}),
+    suits: p.suits,
+    source: { kind: 'estimate' },
+    nutrition: toText(p.per100g),
+    edited: false,
+    estimate: toText(p.per100g),
+  }
+  const fromSaved = (f: Food): Row => ({
+    ...row, source: { kind: 'saved', foodId: f.id }, nutrition: toText(f.per100g),
+  })
+  const saved =
+    (p.savedName ? findSavedFood(library, { name: p.savedName }) : undefined) ??
+    findSavedFood(library, { name: p.name })
+  if (saved) return fromSaved(saved)
+
+  const hit = bestMatch(p.name, await search(p.name).catch(() => []))
+  if (!hit) return row
+  const sameBarcode = findSavedFood(library, hit)
+  if (sameBarcode) return fromSaved(sameBarcode)
+  return {
+    ...row,
+    source: { kind: 'off', name: hit.name, barcode: hit.barcode },
+    nutrition: toText(hit.per100g),
+  }
+}
+
+// Saved foods first, then Open Food Facts, then Claude's estimate.
+export async function matchProducts(
+  products: ReadProduct[],
+  library: Food[],
+  search: (name: string) => Promise<OffHit[]>,
+): Promise<Row[]> {
+  const rows: Row[] = []
+  // A few at a time, to be polite to a free service.
+  for (let i = 0; i < products.length; i += 4) {
+    rows.push(...(await Promise.all(products.slice(i, i + 4).map((p) => toRow(p, library, search)))))
+  }
+  return rows
+}
+
+// The saved food a row will use. Checked again after a rename.
+export function savedFoodFor(row: Row, library: Food[]): Food | undefined {
+  const { source } = row
+  const linked = source.kind === 'saved' ? library.find((f) => f.id === source.foodId) : undefined
+  return (
+    linked ??
+    findSavedFood(library, {
+      name: row.name,
+      ...(source.kind === 'off' ? { barcode: source.barcode } : {}),
+    })
+  )
+}
+
+export const boughtAmount = (row: Row) => Math.round(Number(row.packs) * Number(row.size)) || 0
+
+export function isComplete(row: Row): boolean {
+  const n = row.nutrition
+  return (
+    row.name.trim() !== '' &&
+    Number(row.packs) > 0 &&
+    boughtAmount(row) > 0 &&
+    Object.values(n).every((v) => v.trim() !== '' && Number(v) >= 0)
+  )
+}
+
+export type PurchasePlan = {
+  foods: { id: string; food: Omit<Food, 'id'> }[]
+  corrections: { id: string; changes: Pick<Food, 'per100g' | 'estimated'> }[]
+  items: Omit<PantryItem, 'id'>[]
+}
+
+// Everything to write for a checked purchase. Each product reuses a saved food
+// where there is one, including one added by an earlier row.
+export function planPurchase(
+  { rows, boughtOn }: Draft,
+  library: Food[],
+  newId: () => string,
+  now: Timestamp,
+): PurchasePlan {
+  const known = [...library]
+  const plan: PurchasePlan = { foods: [], corrections: [], items: [] }
+  for (const row of rows) {
+    const name = row.name.trim()
+    const typed = {
+      kcal: Number(row.nutrition.kcal),
+      c_g: Number(row.nutrition.c_g),
+      p_g: Number(row.nutrition.p_g),
+      f_g: Number(row.nutrition.f_g),
+    }
+    let food = savedFoodFor(row, known)
+    if (food && row.edited) {
+      const changes = { per100g: { ...food.per100g, ...typed }, estimated: false }
+      plan.corrections.push({ id: food.id, changes })
+      food = { ...food, ...changes }
+    } else if (!food) {
+      const { source } = row
+      const estimated = source.kind !== 'off' && !row.edited
+      const data: Omit<Food, 'id'> = {
+        name,
+        ...(source.kind === 'off' ? { barcode: source.barcode } : {}),
+        per100g: typed,
+        ...(estimated ? { estimated } : {}),
+        defaultServing: { qty: row.portion, unit: row.unit },
+        kind: 'ingredient',
+        source: row.edited ? 'manual' : source.kind === 'off' ? 'barcode' : 'llm-suggested',
+        useCount: 0,
+        lastUsedAt: now,
+      }
+      food = { id: newId(), ...data }
+      plan.foods.push({ id: food.id, food: data })
+      known.push(food)
+    }
+    const bought = boughtAmount(row)
+    plan.items.push({
+      name,
+      foodId: food.id,
+      per100g: food.per100g,
+      ...(food.estimated ? { estimated: true } : {}),
+      bought,
+      left: bought,
+      packSize: Math.max(1, Math.round(Number(row.size))),
+      portion: row.portion,
+      unit: row.unit,
+      ...(row.pricePence ? { pricePence: row.pricePence } : {}),
+      suits: row.suits,
+      boughtOn,
+      addedAt: now,
+    })
+  }
+  return plan
+}

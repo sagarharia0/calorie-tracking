@@ -1,11 +1,12 @@
 import {
   collection, doc, getDoc, getDocs, query, orderBy,
-  onSnapshot, writeBatch, increment, type Unsubscribe,
+  onSnapshot, writeBatch, increment, type Unsubscribe, type WriteBatch,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import { settleWrite } from './settleWrite'
 import { G_PER_UNIT } from '../macros'
-import type { Meal, DateKey } from '../../types/firestore'
+import { stockChanges } from '../pantry/eating'
+import type { Meal, MealItem, DateKey } from '../../types/firestore'
 
 const mealsCol = (uid: string, dateKey: DateKey) =>
   collection(db, 'users', uid, 'days', dateKey, 'meals')
@@ -20,7 +21,16 @@ export async function listMeals(uid: string, dateKey: DateKey): Promise<Meal[]> 
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Meal, 'id'>) }))
 }
 
-// Adds a meal and bumps the cached day totals atomically.
+// Keeps "What I have in" in step with a meal, in the same all-or-nothing batch.
+// An increment is right offline and across devices. It's a merge so that an
+// item removed on another device can't cause the meal itself to be rejected.
+function adjustStock(batch: WriteBatch, uid: string, before: MealItem[], after: MealItem[]) {
+  for (const [id, change] of stockChanges(before, after)) {
+    batch.set(doc(db, 'users', uid, 'pantry', id), { left: increment(change) }, { merge: true })
+  }
+}
+
+// Adds a meal, bumps the cached day totals and reduces stock atomically.
 // The day is merged rather than read first, so this works offline and
 // creates the day doc when it's missing.
 export async function addMeal(
@@ -32,6 +42,7 @@ export async function addMeal(
   const alcohol_g = data.alcohol_g ?? 0
   const batch = writeBatch(db)
   batch.set(newMealRef, data)
+  adjustStock(batch, uid, [], data.items)
   batch.set(
     dayRef(uid, dateKey),
     {
@@ -80,6 +91,7 @@ export async function updateMeal(
   const nextAlcohol = next.alcohol_g ?? 0
   const batch = writeBatch(db)
   batch.set(ref, next)
+  adjustStock(batch, uid, prev.items, next.items)
   batch.update(dayRef(uid, dateKey), {
     'totals.kcal': increment(next.kcal - prev.kcal),
     'totals.c_g': increment(next.c_g - prev.c_g),
@@ -91,14 +103,21 @@ export async function updateMeal(
   await settleWrite(batch.commit())
 }
 
-export async function deleteMeal(uid: string, dateKey: DateKey, id: string): Promise<void> {
+// `known` is the meal as saved, when the caller has it. It skips a read that
+// can stall on a poor signal.
+export async function deleteMeal(
+  uid: string,
+  dateKey: DateKey,
+  id: string,
+  known?: Omit<Meal, 'id'>,
+): Promise<void> {
   const ref = mealRef(uid, dateKey, id)
-  const snap = await getDoc(ref)
-  if (!snap.exists()) return
-  const m = snap.data() as Omit<Meal, 'id'>
+  const m = known ?? ((await getDoc(ref)).data() as Omit<Meal, 'id'> | undefined)
+  if (!m) return
   const alcohol_g = m.alcohol_g ?? 0
   const batch = writeBatch(db)
   batch.delete(ref)
+  adjustStock(batch, uid, m.items, [])
   batch.update(dayRef(uid, dateKey), {
     'totals.kcal': increment(-m.kcal),
     'totals.c_g': increment(-m.c_g),

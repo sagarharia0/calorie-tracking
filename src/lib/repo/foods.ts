@@ -47,12 +47,20 @@ export async function deleteFood(uid: string, id: string): Promise<void> {
   await deleteDoc(foodRef(uid, id))
 }
 
+export async function updateFood(
+  uid: string,
+  id: string,
+  changes: Partial<Pick<Food, 'per100g' | 'estimated'>>,
+): Promise<void> {
+  await updateDoc(foodRef(uid, id), changes)
+}
+
 // Bump useCount and lastUsedAt — call when this food gets logged into a meal.
 // `changes` carries any corrections made while logging it.
 export async function bumpFoodUse(
   uid: string,
   id: string,
-  changes: Partial<Pick<Food, 'name' | 'barcode' | 'per100g'>> = {},
+  changes: Partial<Pick<Food, 'name' | 'barcode' | 'per100g' | 'estimated'>> = {},
 ): Promise<void> {
   await updateDoc(foodRef(uid, id), {
     ...changes,

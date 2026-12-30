@@ -5,6 +5,8 @@
 // nutrition; the rest will return null macros and we degrade gracefully —
 // the user can fill in the gaps in AddMeal.
 
+import { words } from './foodLibrary'
+
 export type OffProduct = {
   barcode: string
   name: string
@@ -77,6 +79,50 @@ export async function lookupBarcode(barcode: string): Promise<OffProduct | null>
     servingSize: p.serving_size ?? null,
     quantity: p.quantity ?? null,
   }
+}
+
+export type OffHit = {
+  barcode: string
+  name: string // includes the brand
+  per100g: { kcal: number; c_g: number; p_g: number; f_g: number }
+}
+
+// UK products sharing any word with `query`, best first. Only those with
+// complete nutrition. The caller decides whether one is really a match.
+export async function searchProducts(query: string): Promise<OffHit[]> {
+  // Letters and digits only: anything else is search syntax.
+  const terms = words(query)
+  if (terms.length === 0) return []
+  const params = new URLSearchParams({
+    q: `(${terms.join(' OR ')}) countries:"en:united-kingdom"`,
+    page_size: '20',
+    fields: 'code,product_name,brands,nutriments',
+  })
+  const res = await fetch(`https://search.openfoodfacts.org/search?${params}`, {
+    signal: AbortSignal.timeout(6000),
+  })
+  if (!res.ok) throw new Error(`Open Food Facts returned ${res.status}.`)
+  const { hits = [] } = (await res.json()) as {
+    hits?: {
+      code?: string
+      product_name?: string
+      brands?: string[]
+      nutriments?: Record<string, unknown>
+    }[]
+  }
+  return hits.flatMap((h) => {
+    const n = h.nutriments ?? {}
+    const kcal = num(n['energy-kcal_100g'])
+    const c_g = num(n['carbohydrates_100g'])
+    const p_g = num(n['proteins_100g'])
+    const f_g = num(n['fat_100g'])
+    if (!h.code || !h.product_name || kcal === null || c_g === null || p_g === null || f_g === null) return []
+    // Brands come back as "xx:Tesco" or "xx:fleurieu-milk-company".
+    const brand = (h.brands?.[0] ?? '').replace(/^\w+:/, '').replace(/-/g, ' ')
+    const known = new Set(words(h.product_name))
+    const name = words(brand).every((w) => known.has(w)) ? h.product_name : `${brand} ${h.product_name}`
+    return [{ barcode: h.code, name: name.trim(), per100g: { kcal, c_g, p_g, f_g } }]
+  })
 }
 
 function convertKjToKcal(kj: number | null): number | null {

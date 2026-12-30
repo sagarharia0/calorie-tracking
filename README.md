@@ -13,6 +13,7 @@ A personal calorie & macro tracker built as a Progressive Web App. Targets Andro
 - **Smart Swap** — flagged items (high cal / high fat / high carb-share) get a `✨ Swap` button. Tap it for 3–5 LLM-generated alternatives with macro deltas and a reason.
 - **Good Foods** — a curated library of items you've marked good. Filter by hunger band (Snack / Light / Main) based on remaining kcal today. Hit "Suggest 5 for me" for AI proposals.
 - **Insights** — day-level pass/fail metrics ("X/7 days within kcal limit", "X/7 hit macro target") instead of weekly averages. Includes by-label averages, streak, alcohol units (NHS 14-units guidance), and AI-generated "What's working" + "Biggest swap opportunity" cards.
+- **What I have in** — share a receipt, basket or order screenshot to the app, check what Claude read, then log what you eat with one tap. Leftovers are tracked, older food is suggested first, and the photo isn't kept.
 - **Workouts** — a 3-day plan under an hour, targets that go up as you hit them, a rest timer, a full-screen breathing pacer, swaps for busy equipment, and cardio counted towards a weekly goal.
 - **Technique guides** — start and halfway pictures, short cues and common mistakes for each plan exercise, available offline. Picture sources are in [docs/image-credits.md](docs/image-credits.md).
 - **Alcohol tracking** — UK units, conditional surfacing only when you've actually logged any.
@@ -138,6 +139,8 @@ gcloud run services add-iam-policy-binding suggestfoods \
   --region=europe-west2 --member=allUsers --role=roles/run.invoker
 gcloud run services add-iam-policy-binding insightsummary \
   --region=europe-west2 --member=allUsers --role=roles/run.invoker
+gcloud run services add-iam-policy-binding readpurchase \
+  --region=europe-west2 --member=allUsers --role=roles/run.invoker
 
 # Deploy hosting (auto-builds first via predeploy hook)
 firebase deploy --only hosting
@@ -178,6 +181,7 @@ functions/
     swap.ts             requestSwaps callable (smart-swap LLM)
     suggestFoods.ts     suggestFoods callable (good-foods AI)
     insightSummary.ts   insightSummary callable (week narrative)
+    readPurchase.ts     readPurchase callable (products from a photo)
     index.ts            Re-exports
 
 firestore.rules         User-scoped read/write rules
@@ -185,6 +189,7 @@ firebase.json           Hosting + Functions config
 public/
   logo.svg              App icon (manifest + favicon + apple-touch)
   manifest.webmanifest  PWA manifest
+  share-target.js       Receives shared photos in the service worker
 ```
 
 ---

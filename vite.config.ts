@@ -19,6 +19,9 @@ export default defineConfig({
         // WebP is the technique pictures (about 400 KB). They're cached after the
         // first load, so they work offline without slowing it down.
         globPatterns: ['**/*.{js,css,html,svg,woff2,webp}'],
+        // Receives photos shared from other apps. Workbox itself ignores POSTs.
+        importScripts: ['share-target.js'],
+        globIgnores: ['share-target.js'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/__/],
         // Firebase + Cloud Functions calls are network-only by intent.

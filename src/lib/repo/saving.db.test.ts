@@ -12,10 +12,12 @@ vi.mock('../firebase', async () => {
   return { db: getFirestore(initializeApp({ projectId: 'demo-macro' })) }
 })
 
+import type { PantryItem } from '../../types/firestore'
 import { db } from '../firebase'
 import { getDay } from './days'
 import { addFood, bumpFoodUse, getFood } from './foods'
 import { deleteWorkout, saveWorkout, subscribeToWorkouts } from './workouts'
+import { removeItem, savePurchase, subscribeToPantry } from './pantry'
 import { addMeal, deleteMeal, listMeals, updateMeal } from './meals'
 
 const uid = 'test-user'
@@ -89,4 +91,61 @@ it('saves, lists newest first and deletes workouts, for the owner only', async (
   await deleteWorkout(uid, 'new')
   expect(await ids()).toEqual(['old'])
   await expect(saveWorkout('someone-else', 'x', swim(1))).rejects.toThrow()
+})
+
+it('saves a purchase, and keeps stock in step with meals, offline included', async () => {
+  setOnline(true)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const per100g = { kcal: 100, c_g: 10, p_g: 5, f_g: 1 }
+  const now = Timestamp.now()
+  const plan = {
+    foods: [{ id: 'pie', food: {
+      name: 'Pie', per100g, kind: 'ingredient' as const, source: 'manual' as const, useCount: 0, lastUsedAt: now,
+    } }],
+    corrections: [],
+    items: [{
+      name: 'Pie', foodId: 'pie', per100g, bought: 400, left: 400, packSize: 400, portion: 200,
+      unit: 'g' as const, suits: [], boughtOn: '2026-01-01', addedAt: now,
+    }],
+  }
+  const stock = () =>
+    new Promise<PantryItem[]>((resolve, reject) => {
+      const stop = subscribeToPantry(uid, (i) => { resolve(i); queueMicrotask(() => stop()) }, reject)
+    })
+  const eat = (pantryId: string, amount: number) => ({
+    ...meal(amount), items: [{ name: 'Pie', pantryId, amount, unit: 'g' as const, kcal: amount, c_g: 1, p_g: 2, f_g: 3 }],
+  })
+  const day = '2026-01-03'
+
+  await savePurchase(uid, plan)
+  expect(await getFood(uid, 'pie')).toMatchObject({ name: 'Pie' })
+  const [{ id }] = await stock()
+
+  // Eat half offline, then the rest, then undo the rest.
+  setOnline(false)
+  await disableNetwork(db)
+  await addMeal(uid, day, eat(id, 200))
+  expect(await stock()).toMatchObject([{ left: 200 }])
+  const rest = await addMeal(uid, day, eat(id, 200))
+  expect(await stock()).toEqual([])
+  await deleteMeal(uid, day, rest, eat(id, 200))
+  expect(await stock()).toMatchObject([{ left: 200 }])
+  await enableNetwork(db)
+  await waitForPendingWrites(db)
+  setOnline(true)
+  expect(await stock()).toMatchObject([{ left: 200 }])
+  expect((await getDay(uid, day))?.totals).toMatchObject({ kcal: 200, mealCount: 1 })
+
+  // Correcting the logged amount corrects the stock.
+  const [logged] = await listMeals(uid, day)
+  await updateMeal(uid, day, logged.id, eat(id, 150))
+  expect(await stock()).toMatchObject([{ left: 250 }])
+
+  // A meal still saves, and can be deleted, when its item was removed.
+  await removeItem(uid, id)
+  await deleteMeal(uid, day, await addMeal(uid, day, eat(id, 50)))
+  await deleteMeal(uid, day, logged.id)
+  expect(await stock()).toEqual([])
+
+  await expect(savePurchase('someone-else', plan)).rejects.toThrow()
 })

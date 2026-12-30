@@ -78,6 +78,7 @@ export type AmountUnit = 'g' | 'ml' | 'serving'
 export type MealItem = {
   name: string
   foodId?: string
+  pantryId?: string // eaten from "What I have in"; its stock follows this item's amount
   barcode?: string
   amount: number
   unit: AmountUnit
@@ -132,9 +133,31 @@ export type Food = {
   defaultServing?: { qty: number; unit: AmountUnit }
   kind: FoodKind
   source: FoodSource
+  estimated?: boolean // nutrition is Claude's estimate, not from a label or database
   useCount: number
   lastUsedAt: Timestamp
   goodFood?: GoodFoodMeta
+}
+
+// ─── Pantry (what I have in) ────────────────────────────────────
+
+// One bought product. Kept once finished, as a record of what was bought and
+// for how much; the list shows only items with something left.
+export type PantryItem = {
+  id: string
+  name: string
+  foodId: string
+  per100g: FoodPer100g // copy, in case the saved food is deleted
+  estimated?: boolean
+  bought: number // whole g or ml across all packs
+  left: number // whole g or ml; changed only by increments, in src/lib/repo/meals.ts
+  packSize: number
+  portion: number // usual amount for one sitting
+  unit: 'g' | 'ml'
+  pricePence?: number // paid for all packs
+  suits: Diet[] // diets it fits, so suggestions respect the preference
+  boughtOn: DateKey
+  addedAt: Timestamp
 }
 
 // ─── Workout ────────────────────────────────────────────────────

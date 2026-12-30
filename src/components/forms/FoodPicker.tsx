@@ -130,7 +130,7 @@ function PickerRow({ f, onPick, onToggleGood }: { f: Food; onPick: () => void; o
             {f.name}
           </div>
           <div className="muted tnum" style={{ fontSize: 11, fontWeight: 600, flexShrink: 0 }}>
-            {Math.round(f.per100g.kcal)} kcal/{per}
+            {f.estimated && 'est. '}{Math.round(f.per100g.kcal)} kcal/{per}
             {f.useCount > 0 && ` · ${f.useCount}×`}
           </div>
         </div>
