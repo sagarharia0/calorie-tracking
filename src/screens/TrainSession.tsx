@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { TechniqueSheet } from '../components/training/TechniqueSheet'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { useAuth } from '../contexts/AuthContext'
@@ -11,6 +12,7 @@ import {
   buildExercise, canTick, clearSession, exerciseByName, loadSession, saveSession, toWorkout,
   type Session, type SessionExercise, type SessionSet,
 } from '../lib/training/session'
+import { cueForSet, getTechnique } from '../lib/training/technique'
 import type { Workout } from '../types/firestore'
 
 const DEFAULT_REST = 90
@@ -52,6 +54,12 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
   }
 
   const stopRest = useCallback(() => setSession((s) => ({ ...s, restEndsAt: undefined })), [])
+
+  // The open guide lives in the browser history, so the phone's back button
+  // closes it rather than leaving the workout.
+  const guideId = (useLocation().state as { technique?: string } | null)?.technique
+  const guideExercise = guideId === undefined ? undefined : getExercise(guideId)
+  const guide = guideId === undefined ? undefined : getTechnique(guideId)
 
   const all = session.exercises.flatMap((e) => e.sets)
   const doneCount = all.filter((s) => s.done).length
@@ -117,6 +125,7 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
               ex={ex}
               onChange={(next) => setExercise(i, next)}
               onTick={(setIdx) => onTick(i, setIdx)}
+              onGuide={() => navigate('/train/session', { state: { technique: ex.exerciseId } })}
               onSwap={(id) => setExercise(i, buildExercise(id, ex.sets.length, history))}
               onRemove={() =>
                 setSession((s) => ({ ...s, exercises: s.exercises.filter((_, j) => j !== i) }))
@@ -146,22 +155,29 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
           onStop={stopRest}
         />
       )}
+
+      {guideExercise && guide && (
+        <TechniqueSheet exercise={guideExercise} technique={guide} onClose={() => navigate(-1)} />
+      )}
     </Screen>
   )
 }
 
 function ExerciseCard({
-  ex, onChange, onTick, onSwap, onRemove,
+  ex, onChange, onTick, onGuide, onSwap, onRemove,
 }: {
   ex: SessionExercise
   onChange: (next: SessionExercise) => void
   onTick: (setIdx: number) => void
+  onGuide: () => void
   onSwap: (id: string) => void
   onRemove: () => void
 }) {
   const info = getExercise(ex.exerciseId)
   const untouched = ex.sets.every((s) => !s.done)
   const alternatives = alternativesFor(ex.exerciseId)
+  const technique = getTechnique(ex.exerciseId)
+  const cue = technique && cueForSet(technique, ex.sets.filter((s) => s.done).length)
 
   // A new weight carries down to the remaining sets that had the old one.
   const editSet = (idx: number, patch: Partial<SessionSet>) => {
@@ -209,6 +225,21 @@ function ExerciseCard({
         )}
       </div>
       {info && <div className="muted" style={{ fontSize: 12.5, fontWeight: 500, lineHeight: 1.4 }}>{info.what}</div>}
+      {cue && (
+        <button
+          className="row spread gap-8"
+          onClick={onGuide}
+          style={{
+            width: '100%', minHeight: 44, marginTop: 8, padding: '8px 12px', border: 0, borderRadius: 14,
+            background: 'var(--accent-2)', color: 'var(--ink)', font: 'inherit', textAlign: 'left', cursor: 'pointer',
+          }}
+        >
+          <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.35 }}>
+            <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{cue.part}:</span> {cue.text}
+          </span>
+          <span style={{ flexShrink: 0, fontSize: 12.5, fontWeight: 700, color: 'var(--accent)' }}>See how</span>
+        </button>
+      )}
       {ex.note && (
         <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent)', marginTop: 6 }}>{ex.note}</div>
       )}

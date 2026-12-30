@@ -86,3 +86,34 @@ it('logs a swim', async () => {
     })),
   )
 })
+
+it('shows a cue for each set and opens the full guide', async () => {
+  open('/train')
+  click('Start workout')
+  const card = within(screen.getByRole('region', { name: 'Lat pulldown' }))
+  expect(card.getByRole('button', { name: /^Set-up:/ })).toBeTruthy()
+  type('Lat pulldown set 1 weight in kg', '50')
+  click('Lat pulldown set 1 done')
+  fireEvent.click(card.getByRole('button', { name: /^Grip:/ }))
+
+  const guide = within(screen.getByRole('dialog', { name: 'How to do Lat pulldown' }))
+  expect(guide.getByRole('img', { name: /start and halfway/ })).toBeTruthy()
+  const closeButton = guide.getByRole('button', { name: 'Close' })
+  fireEvent.click(closeButton)
+  fireEvent.click(closeButton) // a double tap must not leave the workout
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByLabelText('Lat pulldown set 1 weight in kg')).toHaveProperty('value', '50')
+})
+
+it('shows cues without a picture when none passed the check, and nothing for custom exercises', () => {
+  open('/train')
+  click('Start workout')
+  type('Swap Lateral raise', 'cable-lateral-raise')
+  fireEvent.click(within(screen.getByRole('region', { name: 'Cable lateral raise' })).getByRole('button', { name: /See how/ }))
+  expect(within(screen.getByRole('dialog')).queryByRole('img')).toBeNull()
+  expect(screen.getByText(/No picture yet/)).toBeTruthy()
+
+  type('Add an exercise', 'Hip thrust')
+  click('Add')
+  expect(within(screen.getByRole('region', { name: 'Hip thrust' })).queryByRole('button', { name: /See how/ })).toBeNull()
+})
