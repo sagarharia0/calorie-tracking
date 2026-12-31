@@ -60,8 +60,8 @@ function split(kcal: number, proteinG: number, fatPct: number): Split {
 // A small deficit from what's burned.
 export const targetKcal = (burned: number): number => to50(burned * (1 - DEFICIT))
 
-export function startingTarget(kg: number, trainingDays: number): Split {
-  return split(targetKcal(maintenanceKcal(kg, trainingDays)), kg * PROTEIN_G_PER_KG, FAT_PCT)
+export function startingTarget(kg: number, burned: number): Split {
+  return split(targetKcal(burned), kg * PROTEIN_G_PER_KG, FAT_PCT)
 }
 
 // Same protein and share of fat, different calories.

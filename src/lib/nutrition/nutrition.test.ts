@@ -4,7 +4,7 @@ import { addDays } from '../dateKey'
 import { besideFood, compareProtein, type Week } from './beside'
 import { averageFood, isFullDay } from './food'
 import { estimateBurn, opportunity, plannedGain, trajectory } from './forecast'
-import { reviewGoal, reviewPeriod } from './review'
+import { reviewGoal, reviewPeriod, targetAdvice } from './review'
 import { lowestKcal, maintenanceKcal, proteinOf, startingTarget, trainingDays, withKcal } from './target'
 import { averageWeight, currentWeight, weighInDue } from './weight'
 
@@ -71,7 +71,7 @@ describe('target', () => {
   it('suggests a small deficit with enough protein', () => {
     for (const kg of [45, 60, 75, 100, 140]) {
       for (const training of [0, 3, 7]) {
-        const t = startingTarget(kg, training)
+        const t = startingTarget(kg, maintenanceKcal(kg, training))
         const deficit = maintenanceKcal(kg, training) - t.kcal
         expect(deficit).toBeGreaterThan(0)
         expect(deficit).toBeLessThan(500)
@@ -80,7 +80,7 @@ describe('target', () => {
         expect(t.carbsPct + t.proteinPct + t.fatPct).toBe(100)
       }
     }
-    expect(startingTarget(75, 3)).toMatchObject({ kcal: 2200, proteinPct: 25 })
+    expect(startingTarget(75, maintenanceKcal(75, 3))).toMatchObject({ kcal: 2200, proteinPct: 25 })
   })
   it('keeps protein when calories change', () => {
     const t = withKcal(goal('2026-01-01', 2200, 25), 2100)
@@ -224,6 +224,15 @@ describe('forecast', () => {
       expect(low(kcal)).toMatchObject({ verdict: 'at-lowest', target: null, unusuallyLow: true }) // never raised
     }
     expect(low(lowest + 100)).toMatchObject({ verdict: 'change', target: { kcal: lowest }, unusuallyLow: true })
+  })
+  it("bases a first suggestion on your results once there are enough, whatever the goal's age", () => {
+    const at = (burn: number, eaten: number) => {
+      const l = life(burn, () => eaten, 8)
+      const goals = [goal(addDays(l.today, -14), 2050), goal(start, 2200)] // edited by hand
+      return targetAdvice({ ...l, goals, workouts: [] })
+    }
+    expect(at(2850, 2850).start!.kcal).toBeGreaterThan(startingTarget(75, maintenanceKcal(75, 4)).kcal + 150)
+    expect(at(1700, 1700)).toMatchObject({ start: null, canChange: false }) // too low to be the whole story
   })
   it('gives the same answer all through the next four weeks', () => {
     const l = life(2900, () => 2200, 6)

@@ -7,7 +7,7 @@ import { MIN_WEIGH_INS } from '../../lib/nutrition/forecast'
 import { REVIEW_DAYS, targetAdvice, type Review } from '../../lib/nutrition/review'
 import { markReviewSeen } from '../../lib/nutrition/reviewSeen'
 import {
-  PROTEIN_G_PER_KG, SOURCES, maintenanceKcal, proteinOf, type Split,
+  PROTEIN_G_PER_KG, SOURCES, proteinOf, type Split,
 } from '../../lib/nutrition/target'
 import { addGoal } from '../../lib/repo/goals'
 import type { Goal } from '../../types/firestore'
@@ -39,7 +39,7 @@ export function TargetAdvice() {
   if (!data || !advice) return null
 
   const { weights } = data
-  const { goal, training, kg, start, fits } = advice
+  const { goal, training, kg, burn, start, fits } = advice
 
   return (
     <>
@@ -51,7 +51,7 @@ export function TargetAdvice() {
         </Advice>
       )}
       {review && <ReviewCard key={review.period.to} review={review} goal={goal!} />}
-      {start && kg !== null && (
+      {start && burn && kg !== null && (
         <Advice title="Suggested target" target={fits ? undefined : start} goal={goal}>
           {fits
             ? 'Your current target already suits building muscle while slowly losing fat.'
@@ -59,10 +59,12 @@ export function TargetAdvice() {
           <details style={{ marginTop: 8 }}>
             <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', fontWeight: 700, color: 'var(--accent)', cursor: 'pointer' }}>How this is worked out</summary>
             <p style={{ margin: '0 0 8px' }}>
-              You burn roughly {kcal(Math.round(maintenanceKcal(kg, training.perWeek) / 50) * 50)} a day, and the suggestion
-              is 10% less. Protein is {PROTEIN_G_PER_KG} g per kg of body weight. It's an estimate that can be a few hundred
-              kcal out, so it's checked against your own results every four weeks. It's general guidance for healthy adults,
-              not medical advice.
+              You burn roughly {kcal(Math.round(burn.kcal / 50) * 50)} a day, and the suggestion
+              is 10% less. Protein is {PROTEIN_G_PER_KG} g per kg of body weight.{' '}
+              {burn.own
+                ? "The estimate blends a general formula with your own weigh-ins and food, and it's checked every four weeks."
+                : "The estimate is from a general formula and can be a few hundred kcal out, so it's checked against your own results every four weeks."}{' '}
+              This is general guidance for healthy adults, not medical advice.
             </p>
             {SOURCES.map((s) => (
               <a key={s.url} href={s.url} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', minHeight: 44, color: 'var(--accent)', fontWeight: 600 }}>

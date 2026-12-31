@@ -221,3 +221,21 @@ it("doesn't send you to change a target when there's no change on offer", () => 
   expect(screen.getByText(/Your next review, on/)).toBeTruthy()
   expect(screen.getByText('What to improve')).toBeTruthy()
 })
+
+it("doesn't say to eat up to a target that's too high", () => {
+  weeks(6, 2500, 0)
+  const insights = (eaten: number) => {
+    h.goals = [{ ...(h.goals[0] as Goal), kcal: 2850, effectiveFrom: addDays(today, -10), suggested: true }]
+    h.days = (h.days as Day[]).map((d) => ({ ...d, totals: { ...d.totals, kcal: d.date < addDays(today, -10) ? 2500 : eaten } }))
+    cleanup()
+    open('/insights')
+    return screen.getByRole('region', { name: 'Where your weight is heading' }).textContent
+  }
+  for (const eaten of [2500, 2850]) {
+    const text = insights(eaten)
+    expect(text).toContain('Your target may still be too high')
+    expect(text).toContain('Protein averages')
+    expect(text).not.toMatch(/kcal more a day|Right on plan|close to your target/)
+  }
+  expect(insights(3200)).toContain('Trim about 350 kcal a day')
+})

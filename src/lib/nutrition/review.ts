@@ -67,14 +67,17 @@ export function targetAdvice(inputs: Omit<Inputs, 'trainingDays'> & { workouts: 
   const review = reviewGoal(inputs)
   const training = trainingDays(workouts, today)
   const kg = currentWeight(weights, today)
-  // Real results beat the formula, so it's only offered until a review has
-  // enough to go on, or a suggestion has been taken.
-  const start = kg !== null && (!review || review.verdict === 'need-more') && !goals.some((g) => g.suggested)
-    ? startingTarget(kg, training.perWeek)
+  // The same estimate as the forecast, so the two can't disagree. Offered until
+  // a review has enough to go on, or a suggestion has been taken. Not when it
+  // would be below the sensible minimum, as food is probably missing from the log.
+  const burn = estimateBurn({ ...inputs, trainingDays: training.perWeek })
+  const start = burn && kg !== null && (!review || review.verdict === 'need-more') && !goals.some((g) => g.suggested)
+    && targetKcal(burn.kcal) >= lowestKcal(kg, training.perWeek)
+    ? startingTarget(kg, burn.kcal)
     : null
   const fits = !!start && !!goal && isClose(goal, start)
   return {
-    goal, review, training, kg, start, fits,
+    goal, review, training, kg, burn, start, fits,
     canChange: !!review?.target || (!!start && !fits),
     nextReview: goal && addDays(review?.period.to ?? addDays(goal.effectiveFrom, -1), REVIEW_DAYS + 1),
   }

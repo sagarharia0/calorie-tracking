@@ -59,13 +59,19 @@ export function TrajectoryCard() {
           <button className="btn accent" style={{ marginTop: 12 }} onClick={() => navigate('/goals')}>Check your target</button>
         </Block>
       ) : (
-        advice && <Advice advice={advice} apart={apart} />
-      )}
-      {gain >= GAIN_KG && !target.canChange && (
-        <div style={{ marginTop: 10 }}>
-          Your target would still add about {gain.toFixed(1)} kg in 12 weeks. Your next review, on{' '}
-          {formatShortDate(target.nextReview!)}, will check it against your results.
-        </div>
+        <>
+          {gain >= GAIN_KG && (
+            <Block title="Your target may still be too high">
+              It would add about {gain.toFixed(1)} kg in 12 weeks. Your next review, on{' '}
+              {formatShortDate(target.nextReview!)}, will check it against your results.
+              {advice?.proteinLow && advice.kind !== 'log-more' && advice.kind !== 'over' && <Protein advice={advice} />}
+            </Block>
+          )}
+          {/* A target that's too high is no reason to eat more, or to be told all is well. */}
+          {advice && (gain < GAIN_KG || advice.kind === 'log-more' || advice.kind === 'over') && (
+            <Advice advice={advice} apart={apart} />
+          )}
+        </>
       )}
       {path && <Certainty path={path} />}
       <button className="btn ghost" style={{ marginTop: 12 }} onClick={() => navigate('/weight')}>
@@ -83,7 +89,6 @@ const Card = ({ children }: { children: ReactNode }) => (
 )
 
 function Advice({ advice: a, apart }: { advice: Opportunity; apart: number }) {
-  const navigate = useNavigate()
   const gap = Math.round(Math.abs(a.kcal - a.kcalGoal) / 10) * 10
   if (a.kind === 'log-more') {
     return (
@@ -108,23 +113,28 @@ function Advice({ advice: a, apart }: { advice: Opportunity; apart: number }) {
       {a.kind !== 'on-target' && Math.abs(apart) >= 0.5 && (
         <> Carry on as now, and you'd be about {Math.abs(apart).toFixed(1)} kg {apart > 0 ? 'above' : 'below'} your plan by {formatShortDate(addDays(todayKey(), AHEAD_DAYS))}.</>
       )}
-      {a.proteinLow && (
-        <div style={{ marginTop: 8 }}>
-          Protein averages {a.protein} g of {a.proteinGoal} g. It won't move these lines, but it decides how much muscle you build.
-          <button
-            onClick={() => navigate('/good-foods')}
-            style={{ display: 'block', minHeight: 44, padding: 0, border: 0, background: 'transparent', font: 'inherit', fontWeight: 700, color: 'var(--accent)', cursor: 'pointer' }}
-          >
-            Find foods that fit
-          </button>
-        </div>
-      )}
+      {a.proteinLow && <Protein advice={a} />}
       {a.leftOut > 0 && (
         <div className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>
           Leaves out {a.leftOut} {a.leftOut === 1 ? 'day' : 'days'} with under {FULL_DAY_SHARE * 100}% of the target logged, as probably incomplete.
         </div>
       )}
     </Block>
+  )
+}
+
+function Protein({ advice: a }: { advice: Opportunity }) {
+  const navigate = useNavigate()
+  return (
+    <div style={{ marginTop: 8 }}>
+      Protein averages {a.protein} g of {a.proteinGoal} g. It won't move these lines, but it decides how much muscle you build.
+      <button
+        onClick={() => navigate('/good-foods')}
+        style={{ display: 'block', minHeight: 44, padding: 0, border: 0, background: 'transparent', font: 'inherit', fontWeight: 700, color: 'var(--accent)', cursor: 'pointer' }}
+      >
+        Find foods that fit
+      </button>
+    </div>
   )
 }
 
