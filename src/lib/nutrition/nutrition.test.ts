@@ -217,8 +217,13 @@ describe('forecast', () => {
     expect(review(2300, 2600)).toMatchObject({ verdict: 'change', target: { kcal: 2450 } })
   })
   it('never suggests less than a sensible amount', () => {
-    const low = review(1500, 2150)
-    expect(low.target?.kcal ?? 2150).toBeGreaterThanOrEqual(lowestKcal(65, 3))
+    // Steady on 1,800 logged: well below what 75 kg should burn.
+    const low = (goalKcal: number) => review(1800, goalKcal, 1800)
+    const lowest = lowestKcal(75, 3)
+    for (const kcal of [1950, lowest, lowest + 50]) {
+      expect(low(kcal)).toMatchObject({ verdict: 'at-lowest', target: null, unusuallyLow: true }) // never raised
+    }
+    expect(low(lowest + 100)).toMatchObject({ verdict: 'change', target: { kcal: lowest }, unusuallyLow: true })
   })
   it('gives the same answer all through the next four weeks', () => {
     const l = life(2900, () => 2200, 6)

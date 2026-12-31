@@ -2,10 +2,9 @@ import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useNutrition } from '../../hooks/useNutrition'
 import { addDays, formatShortDate, todayKey } from '../../lib/dateKey'
-import { activeGoalFor } from '../../lib/insightsCalc'
 import { FULL_DAY_SHARE } from '../../lib/nutrition/food'
 import { AHEAD_DAYS, KCAL_PER_KG, opportunity, plannedGain, trajectory, type Opportunity, type Trajectory } from '../../lib/nutrition/forecast'
-import { trainingDays } from '../../lib/nutrition/target'
+import { targetAdvice } from '../../lib/nutrition/review'
 import { TrajectoryChart } from './TrajectoryChart'
 
 const kcal = (n: number) => `${n.toLocaleString('en-GB')} kcal`
@@ -18,17 +17,22 @@ export function TrajectoryCard() {
   const navigate = useNavigate()
   const today = todayKey()
   const { data, error } = useNutrition(today)
-  const result = useMemo(() => data && {
-    goal: activeGoalFor(today, data.goals),
-    path: trajectory({ ...data, today, trainingDays: trainingDays(data.workouts, today).perWeek }),
-    advice: opportunity({ ...data, today }),
+  const result = useMemo(() => {
+    if (!data) return null
+    const target = targetAdvice({ ...data, today })
+    return {
+      target,
+      path: trajectory({ ...data, today, trainingDays: target.training.perWeek }),
+      advice: opportunity({ ...data, today }),
+    }
   }, [data, today])
 
   if (error) {
     return <Card>Couldn't load your weight and food. Try again when you have signal.</Card>
   }
   if (!result) return null
-  const { goal, path, advice } = result
+  const { target, path, advice } = result
+  const { goal } = target
   const gain = path ? plannedGain(path, today) : 0
   const end = path?.points.at(-1)
   const apart = end && end.yours !== null ? end.yours - end.plan : 0
@@ -48,7 +52,7 @@ export function TrajectoryCard() {
       ) : (
         'Add your weight to see where your plan should take it, and where what you eat is really taking it. After that, once a week is enough.'
       )}
-      {gain >= GAIN_KG ? (
+      {gain >= GAIN_KG && target.canChange ? (
         <Block title="Your target needs changing">
           At {kcal(goal.kcal)} a day, the plan itself would add about {gain.toFixed(1)} kg in 12 weeks. Building muscle
           while losing fat needs a little less than you burn.
@@ -56,6 +60,12 @@ export function TrajectoryCard() {
         </Block>
       ) : (
         advice && <Advice advice={advice} apart={apart} />
+      )}
+      {gain >= GAIN_KG && !target.canChange && (
+        <div style={{ marginTop: 10 }}>
+          Your target would still add about {gain.toFixed(1)} kg in 12 weeks. Your next review, on{' '}
+          {formatShortDate(target.nextReview!)}, will check it against your results.
+        </div>
       )}
       {path && <Certainty path={path} />}
       <button className="btn ghost" style={{ marginTop: 12 }} onClick={() => navigate('/weight')}>

@@ -211,3 +211,13 @@ it('points at the target when following it would add weight', () => {
   click('Check your target')
   expect(screen.getByText('Daily goals')).toBeTruthy()
 })
+
+it("doesn't send you to change a target when there's no change on offer", () => {
+  weeks(6, 2500, 0.1)
+  // Just accepted a step down that isn't the whole way yet.
+  h.goals = [{ ...(h.goals[0] as Goal), kcal: 2850, effectiveFrom: today, suggested: true }]
+  open('/insights')
+  expect(screen.queryByRole('button', { name: 'Check your target' })).toBeNull()
+  expect(screen.getByText(/Your next review, on/)).toBeTruthy()
+  expect(screen.getByText('What to improve')).toBeTruthy()
+})

@@ -2,7 +2,9 @@ import { addDays, daysBetween } from '../dateKey'
 import { activeGoalFor } from '../insightsCalc'
 import type { DateKey, Goal, Workout } from '../../types/firestore'
 import { estimateBurn, type Burn, type Inputs } from './forecast'
-import { lowestKcal, targetKcal, trainingDays, withKcal, type Split } from './target'
+import {
+  isClose, lowestKcal, startingTarget, targetKcal, trainingDays, withKcal, type Split,
+} from './target'
 import { currentWeight } from './weight'
 
 export const REVIEW_DAYS = 28
@@ -23,7 +25,9 @@ export function reviewPeriod(goal: Goal, today: DateKey): Period | null {
 export type Review = {
   period: Period
   burn: Burn | null
-  verdict: 'need-more' | 'keep' | 'change'
+  // at-lowest: the results call for less than is sensible, so food is probably missing from the log
+  verdict: 'need-more' | 'keep' | 'change' | 'at-lowest'
+  unusuallyLow: boolean // the sensible minimum decided it, not the owner's results
   target: Split | null // only for change
 }
 
@@ -39,11 +43,39 @@ export function reviewGoal(inputs: Omit<Inputs, 'trainingDays'> & { workouts: Wo
   const { perWeek } = trainingDays(inputs.workouts, asOf)
   const burn = estimateBurn({ ...inputs, trainingDays: perWeek, today: asOf })
   const kg = currentWeight(inputs.weights, asOf)
-  if (!burn?.own || kg === null) return { period, burn, verdict: 'need-more', target: null }
+  if (!burn?.own || kg === null) return { period, burn, verdict: 'need-more', target: null, unusuallyLow: false }
 
-  const ideal = Math.max(targetKcal(burn.kcal), lowestKcal(kg, perWeek))
+  const wanted = targetKcal(burn.kcal)
+  const lowest = lowestKcal(kg, perWeek)
+  const unusuallyLow = wanted < lowest
+  // The minimum limits how far a target is lowered. It never raises one.
+  if (unusuallyLow && goal.kcal - lowest < SMALLEST_STEP) {
+    return { period, burn, verdict: 'at-lowest', target: null, unusuallyLow }
+  }
+  const ideal = Math.max(wanted, lowest)
   const next = Math.min(goal.kcal + LARGEST_STEP, Math.max(goal.kcal - LARGEST_STEP, ideal))
   return Math.abs(next - goal.kcal) < SMALLEST_STEP
-    ? { period, burn, verdict: 'keep', target: null }
-    : { period, burn, verdict: 'change', target: withKcal(goal, next) }
+    ? { period, burn, verdict: 'keep', target: null, unusuallyLow }
+    : { period, burn, verdict: 'change', target: withKcal(goal, next), unusuallyLow }
+}
+
+// What Daily goals has to say about the target. Insights uses it too, so it
+// never sends the owner there for a change that isn't on offer.
+export function targetAdvice(inputs: Omit<Inputs, 'trainingDays'> & { workouts: Workout[] }) {
+  const { goals, weights, workouts, today } = inputs
+  const goal = activeGoalFor(today, goals)
+  const review = reviewGoal(inputs)
+  const training = trainingDays(workouts, today)
+  const kg = currentWeight(weights, today)
+  // Real results beat the formula, so it's only offered until a review has
+  // enough to go on, or a suggestion has been taken.
+  const start = kg !== null && (!review || review.verdict === 'need-more') && !goals.some((g) => g.suggested)
+    ? startingTarget(kg, training.perWeek)
+    : null
+  const fits = !!start && !!goal && isClose(goal, start)
+  return {
+    goal, review, training, kg, start, fits,
+    canChange: !!review?.target || (!!start && !fits),
+    nextReview: goal && addDays(review?.period.to ?? addDays(goal.effectiveFrom, -1), REVIEW_DAYS + 1),
+  }
 }

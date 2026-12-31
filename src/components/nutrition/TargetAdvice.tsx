@@ -3,14 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { useNutrition } from '../../hooks/useNutrition'
 import { addDays, formatShortDate, todayKey } from '../../lib/dateKey'
-import { activeGoalFor } from '../../lib/insightsCalc'
 import { MIN_WEIGH_INS } from '../../lib/nutrition/forecast'
-import { REVIEW_DAYS, reviewGoal, type Review } from '../../lib/nutrition/review'
+import { REVIEW_DAYS, targetAdvice, type Review } from '../../lib/nutrition/review'
 import { markReviewSeen } from '../../lib/nutrition/reviewSeen'
 import {
-  PROTEIN_G_PER_KG, SOURCES, isClose, maintenanceKcal, proteinOf, startingTarget, trainingDays, type Split,
+  PROTEIN_G_PER_KG, SOURCES, maintenanceKcal, proteinOf, type Split,
 } from '../../lib/nutrition/target'
-import { currentWeight } from '../../lib/nutrition/weight'
 import { addGoal } from '../../lib/repo/goals'
 import type { Goal } from '../../types/firestore'
 
@@ -23,7 +21,8 @@ export function TargetAdvice() {
   const navigate = useNavigate()
   const today = todayKey()
   const { data, error } = useNutrition(today)
-  const review = data && reviewGoal({ ...data, today })
+  const advice = data && targetAdvice({ ...data, today })
+  const review = advice?.review
   const uid = user?.uid
   const seen = review?.period.to
   useEffect(() => {
@@ -37,18 +36,10 @@ export function TargetAdvice() {
       </div>
     )
   }
-  if (!data) return null
+  if (!data || !advice) return null
 
-  const { goals, weights, workouts } = data
-  const goal = activeGoalFor(today, goals)
-  const training = trainingDays(workouts, today)
-  const kg = currentWeight(weights, today)
-  // Real results beat the formula, so it's only offered until a review has
-  // enough to go on, or a suggestion has been taken.
-  const start = kg !== null && (!review || review.verdict === 'need-more') && !goals.some((g) => g.suggested)
-    ? startingTarget(kg, training.perWeek)
-    : null
-  const fits = !!start && !!goal && isClose(goal, start)
+  const { weights } = data
+  const { goal, training, kg, start, fits } = advice
 
   return (
     <>
@@ -101,9 +92,14 @@ function ReviewCard({ review, goal }: { review: Review; goal: Goal }) {
       ) : (
         <>
           Your weigh-ins and food suggest you burn about {kcal(Math.round(burn!.kcal / 50) * 50)} a day.{' '}
-          {verdict === 'keep'
+          {review.unusuallyLow && "That's low for your weight, so some food may be missing from your log. "}
+          {verdict === 'at-lowest'
+            ? 'Your target is already about as low as is sensible, so keep it and check your log first.'
+            : verdict === 'keep'
             ? 'Your target leaves the right small gap to build muscle first and lose fat second, so keep it.'
-            : `This ${target!.kcal > goal.kcal ? 'raises your target, as a bigger gap than intended costs muscle' : 'brings back the small gap that loses fat slowly without costing muscle'}.`}
+            : review.unusuallyLow
+              ? 'This goes no lower than is sensible.'
+              : `This ${target!.kcal > goal.kcal ? 'raises your target, as a bigger gap than intended costs muscle' : 'brings back the small gap that loses fat slowly without costing muscle'}.`}
         </>
       )}
       <div className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>
