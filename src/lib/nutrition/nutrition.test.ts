@@ -3,9 +3,11 @@ import type { Day, Goal, Weight, Workout } from '../../types/firestore'
 import { addDays } from '../dateKey'
 import { besideFood, compareProtein, type Week } from './beside'
 import { averageFood, isFullDay } from './food'
-import { estimateBurn, opportunity, plannedGain, trajectory } from './forecast'
+import { estimateBurn, opportunity, trajectory } from './forecast'
 import { reviewGoal, insights, reviewPeriod, targetAdvice } from './review'
-import { lowestKcal, maintenanceKcal, proteinOf, startingTarget, trainingDays, withKcal } from './target'
+import {
+  isClose, lowestKcal, maintenanceKcal, proteinOf, startingTarget, targetKcal, trainingDays, withKcal,
+} from './target'
 import { averageWeight, currentWeight, weighInDue } from './weight'
 
 const goal = (effectiveFrom: string, kcal = 2200, proteinPct = 25): Goal => ({
@@ -142,11 +144,6 @@ describe('forecast', () => {
     expect(t.points.at(-1)!.yours! - t.points.at(-1)!.plan).toBeGreaterThan(2) // 250 a day over
     expect(t.driftKg).toBeCloseTo(0, 0)
   })
-  it('spots a target that would add weight', () => {
-    const l = life(2450, () => 2450, 4)
-    expect(plannedGain(trajectory(l)!, l.today)).toBeLessThan(0)
-    expect(plannedGain(trajectory({ ...l, goals: [goal(start, 2800)] })!, l.today)).toBeGreaterThan(1)
-  })
   it('matches the plan when the plan is eaten', () => {
     const last = trajectory(life(2450, () => 2200, 4))!.points.at(-1)!
     expect(last.yours).toBeCloseTo(last.plan)
@@ -249,9 +246,18 @@ describe('forecast', () => {
               const at = JSON.stringify({ burn, target, eaten, goalAge, suggested })
               seen.add(`${r.note?.kind ?? 'none'} ${says}`)
               expect(r.note?.kind === 'change', at).toBe(!!offered)
-              if (offered && offered.kcal > target) expect(['under', 'nothing', 'log-more'], at).toContain(says)
-              if (offered && offered.kcal < target) expect(['over', 'nothing', 'log-more'], at).toContain(says)
-              if (r.note?.kind === 'too-high') expect(['over', 'nothing', 'log-more'], at).toContain(says)
+              if (offered && offered.kcal - target > 100) expect(['under', 'nothing', 'log-more'], at).toContain(says)
+              if (offered && target - offered.kcal > 100) expect(['over', 'nothing', 'log-more'], at).toContain(says)
+              if (r.note?.kind === 'change' && r.note.way === 'same') {
+                expect(proteinOf(r.note.to), at).toBeGreaterThan(proteinOf(r.target.goal!))
+              }
+              // Never pushed further from what suits, unless a review just said to keep the target.
+              const suits = targetKcal(r.target.burn!.kcal)
+              if (r.target.burn!.own && r.target.review?.verdict !== 'keep') {
+                if (target - suits > 100) expect(says, at).not.toBe('under')
+                if (suits - target > 100) expect(says, at).not.toBe('over')
+                if (Math.abs(target - suits) > 100) expect(says, at).not.toBe('on-target')
+              }
               if (r.target.review?.verdict === 'at-lowest') expect(r.note?.kind, at).toBe('check-log')
               if (says === 'under') expect(r.driftFromPlanKg, at).toBeLessThan(0)
               if (says === 'over') expect(r.driftFromPlanKg, at).toBeGreaterThan(0)
@@ -261,9 +267,19 @@ describe('forecast', () => {
       }
     }
     // Every kind of message came up, so the checks above weren't skipped.
-    for (const kind of ['change', 'check-log', 'too-high', 'none']) {
+    for (const kind of ['change', 'check-log', 'off', 'none']) {
       expect([...seen].some((s) => s.startsWith(kind)), kind).toBe(true)
     }
+  })
+  it("doesn't call a small difference, or extra protein, a wrong target", () => {
+    const first = (proteinPct: number, eaten: number) => insights({
+      goals: [goal(start, 2200, proteinPct)], weights: [{ date: addDays(start, 9), kg: 75 }],
+      days: run(start, 10, (d) => day(d, eaten)), workouts: [], today: addDays(start, 10),
+    })
+    expect(first(30, 2700)).toMatchObject({ note: null, showAdvice: true, advice: { kind: 'over' } })
+    expect(first(15, 2700)).toMatchObject({ note: { kind: 'change', way: 'same' }, showAdvice: true, advice: { kind: 'over' } })
+    const suggested = startingTarget(75, maintenanceKcal(75, 4))
+    expect(isClose({ ...suggested, proteinPct: 40, carbsPct: 30 }, suggested)).toBe(true)
   })
   it('judges carrying on from today, not from weeks ago', () => {
     const l = life(2450, (d) => (d < addDays(start, 28) ? 3200 : 2080), 8)

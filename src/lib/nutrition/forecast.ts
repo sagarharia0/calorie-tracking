@@ -137,12 +137,6 @@ export function trajectory(inputs: Inputs): Trajectory | null {
   return { points, weighIns, burn, driftKg }
 }
 
-// Kilos the target itself would add from here. The aim is to lose slowly, so
-// a clear gain means the target is wrong, however well it's followed.
-export function plannedGain({ points }: Trajectory, today: DateKey): number {
-  return points.at(-1)!.plan - points.find((p) => p.date === today)!.plan
-}
-
 // ─── The one thing to improve ───────────────────────────────────
 
 const NEAR = 0.05

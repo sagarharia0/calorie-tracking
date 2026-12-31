@@ -2,10 +2,10 @@ import { addDays, daysBetween } from '../dateKey'
 import { activeGoalFor } from '../insightsCalc'
 import type { DateKey, Goal, Workout } from '../../types/firestore'
 import {
-  estimateBurn, opportunity, plannedGain, trajectory, type Burn, type Inputs, type Opportunity,
+  estimateBurn, opportunity, trajectory, type Burn, type Inputs, type Opportunity,
 } from './forecast'
 import {
-  isClose, lowestKcal, startingTarget, targetKcal, trainingDays, withKcal, type Split,
+  TOLERANCE_KCAL, isClose, lowestKcal, startingTarget, targetKcal, trainingDays, withKcal, type Split,
 } from './target'
 import { currentWeight } from './weight'
 
@@ -87,12 +87,12 @@ export function targetAdvice(inputs: Omit<Inputs, 'trainingDays'> & { workouts: 
   }
 }
 
-const GAIN_KG = 1
+const FORMULA_TOLERANCE_KCAL = 300 // the formula alone is too rough to question a target over less
 
 export type TargetNote =
   | { kind: 'change'; to: Split; way: 'up' | 'down' | 'same' } // Daily goals has a new target to offer
   | { kind: 'check-log' }
-  | { kind: 'too-high'; gainKg: number } // but the next review has to confirm it
+  | { kind: 'off'; way: 'up' | 'down'; suits: number } // but the next review has to confirm it
   | null
 
 // Everything Insights says, decided in one place so it can't contradict itself
@@ -102,21 +102,27 @@ export function insights(inputs: Omit<Inputs, 'trainingDays'> & { workouts: Work
   const { today } = inputs
   const target = targetAdvice(inputs)
   const path = trajectory({ ...inputs, trainingDays: target.training.perWeek })
-  const gainKg = path ? plannedGain(path, today) : 0
   const to = target.review?.target ?? (target.fits ? null : target.start)
 
   let note: TargetNote = null
   if (to && target.goal) {
     const step = to.kcal - target.goal.kcal
-    note = { kind: 'change', to, way: step > 0 ? 'up' : step < 0 ? 'down' : 'same' }
+    // A first suggestion can be about protein alone. Reviews only change calories.
+    const same = !target.review?.target && Math.abs(step) <= TOLERANCE_KCAL
+    note = { kind: 'change', to, way: same ? 'same' : step > 0 ? 'up' : 'down' }
   } else if (target.logLooksShort) {
     note = { kind: 'check-log' }
-  } else if (gainKg >= GAIN_KG) {
-    note = { kind: 'too-high', gainKg }
+  } else if (target.goal && target.burn && target.review?.verdict !== 'keep') {
+    // Such as part way through several steps, or edited by hand.
+    const suits = targetKcal(target.burn.kcal)
+    const step = suits - target.goal.kcal
+    if (Math.abs(step) >= (target.burn.own ? TOLERANCE_KCAL : FORMULA_TOLERANCE_KCAL)) {
+      note = { kind: 'off', way: step > 0 ? 'up' : 'down', suits }
+    }
   }
 
   const advice = opportunity(inputs)
-  const way = note?.kind === 'too-high' ? 'down' : note?.kind === 'change' ? note.way : null
+  const way = note && note.kind !== 'check-log' ? note.way : null
   const allowed: Opportunity['kind'][] =
     note?.kind === 'check-log' ? ['log-more']
       : way === 'up' ? ['log-more', 'under']

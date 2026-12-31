@@ -67,8 +67,12 @@ export function startingTarget(kg: number, burned: number): Split {
 // Same protein and share of fat, different calories.
 export const withKcal = (goal: Split, kcal: number): Split => split(kcal, proteinOf(goal), goal.fatPct)
 
-export const isClose = (a: Split, b: Split): boolean =>
-  Math.abs(a.kcal - b.kcal) <= 100 && Math.abs(proteinOf(a) - proteinOf(b)) <= proteinOf(b) * 0.1
+// Within this is the same target, as the estimates aren't that exact.
+export const TOLERANCE_KCAL = 100
+
+// More protein than suggested is fine.
+export const isClose = (goal: Split, suggested: Split): boolean =>
+  Math.abs(goal.kcal - suggested.kcal) <= TOLERANCE_KCAL && proteinOf(goal) >= proteinOf(suggested) * 0.9
 
 const WEEKS = 4
 

@@ -58,9 +58,9 @@ export function TrajectoryCard() {
           drinks and cooking oil are the usual ones.
         </Block>
       )}
-      {note?.kind === 'too-high' && (
-        <Block title="Your target may still be too high">
-          It would add about {note.gainKg.toFixed(1)} kg in 12 weeks. Your next review, on{' '}
+      {note?.kind === 'off' && (
+        <Block title={`Your target may still be too ${note.way === 'up' ? 'low' : 'high'}`}>
+          About {kcal(note.suits)} a day looks a better fit so far. Your next review, on{' '}
           {formatShortDate(target.nextReview!)}, will check it against your results.
         </Block>
       )}
