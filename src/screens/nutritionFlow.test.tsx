@@ -173,7 +173,7 @@ it('offers the four-week review once, with one recommendation', () => {
   cleanup()
   h.weights = h.weights.slice(-1) // too little to go on, so the formula still helps
   open('/goals')
-  expect(screen.getByText(/Not enough to check your target/)).toBeTruthy()
+  expect(screen.getByText(/you had 1/)).toBeTruthy()
   expect(screen.getByRole('region', { name: 'Suggested target' })).toBeTruthy()
 })
 
@@ -238,4 +238,11 @@ it("doesn't say to eat up to a target that's too high", () => {
     expect(text).not.toMatch(/kcal more a day|Right on plan|close to your target/)
   }
   expect(insights(3200)).toContain('Trim about 350 kcal a day')
+})
+
+it('says when there is enough for the next review, though not for the last one', () => {
+  weeks(6, 2500, 0)
+  h.weights = [28, 21, 14, 7, 0].map((n) => ({ date: addDays(today, -n), kg: 75 }))
+  open('/goals')
+  expect(screen.getByText(/You have enough now, so the next review will/)).toBeTruthy()
 })

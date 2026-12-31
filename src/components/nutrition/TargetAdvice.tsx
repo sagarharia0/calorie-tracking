@@ -50,7 +50,7 @@ export function TargetAdvice() {
           <button className="btn ghost" onClick={() => navigate('/weight')} style={{ marginTop: 12 }}>Add your weight</button>
         </Advice>
       )}
-      {review && <ReviewCard key={review.period.to} review={review} goal={goal!} />}
+      {review && <ReviewCard key={review.period.to} review={review} goal={goal!} enoughNow={!!burn?.own} />}
       {start && burn && kg !== null && (
         <Advice title="Suggested target" target={fits ? undefined : start} goal={goal}>
           {fits
@@ -78,7 +78,7 @@ export function TargetAdvice() {
   )
 }
 
-function ReviewCard({ review, goal }: { review: Review; goal: Goal }) {
+function ReviewCard({ review, goal, enoughNow }: { review: Review; goal: Goal; enoughNow: boolean }) {
   const { period, burn, target, verdict } = review
   const nextReview = formatShortDate(addDays(period.to, REVIEW_DAYS + 1))
   return (
@@ -88,8 +88,10 @@ function ReviewCard({ review, goal }: { review: Review; goal: Goal }) {
       </div>
       {verdict === 'need-more' ? (
         <>
-          Not enough to check your target against your own results yet. It needs {MIN_WEIGH_INS} weekly weigh-ins (you
-          have {burn?.weighIns ?? 0}) and full days of food for at least half the time.
+          Not enough by then to check your target against your own results.{' '}
+          {enoughNow
+            ? 'You have enough now, so the next review will.'
+            : `It needs ${MIN_WEIGH_INS} weekly weigh-ins (you had ${burn?.weighIns ?? 0}) and full days of food for at least half the time.`}
         </>
       ) : (
         <>

@@ -112,7 +112,7 @@ export function insights(inputs: Omit<Inputs, 'trainingDays'> & { workouts: Work
     note = { kind: 'change', to, way: same ? 'same' : step > 0 ? 'up' : 'down' }
   } else if (target.logLooksShort) {
     note = { kind: 'check-log' }
-  } else if (target.goal && target.burn && target.review?.verdict !== 'keep') {
+  } else if (target.goal && target.burn && !target.fits && target.review?.verdict !== 'keep') {
     // Such as part way through several steps, or edited by hand.
     const suits = targetKcal(target.burn.kcal)
     const step = suits - target.goal.kcal

@@ -248,6 +248,7 @@ describe('forecast', () => {
               expect(r.note?.kind === 'change', at).toBe(!!offered)
               if (offered && offered.kcal - target > 100) expect(['under', 'nothing', 'log-more'], at).toContain(says)
               if (offered && target - offered.kcal > 100) expect(['over', 'nothing', 'log-more'], at).toContain(says)
+              if (r.target.fits) expect(r.note?.kind, at).not.toBe('off')
               if (r.note?.kind === 'change' && r.note.way === 'same') {
                 expect(proteinOf(r.note.to), at).toBeGreaterThan(proteinOf(r.target.goal!))
               }
@@ -280,6 +281,12 @@ describe('forecast', () => {
     expect(first(15, 2700)).toMatchObject({ note: { kind: 'change', way: 'same' }, showAdvice: true, advice: { kind: 'over' } })
     const suggested = startingTarget(75, maintenanceKcal(75, 4))
     expect(isClose({ ...suggested, proteinPct: 40, carbsPct: 30 }, suggested)).toBe(true)
+  })
+  it('agrees with Daily goals when the target is exactly at the limit', () => {
+    const l = life(2700, () => 2700, 8)
+    const { start: suggested } = insights({ ...l, goals: [goal(l.today)], workouts: [] }).target
+    const goals = [{ ...goal(addDays(l.today, -10), suggested!.kcal - 100, 40) }]
+    expect(insights({ ...l, goals, workouts: [] })).toMatchObject({ target: { fits: true }, note: null })
   })
   it('judges carrying on from today, not from weeks ago', () => {
     const l = life(2450, (d) => (d < addDays(start, 28) ? 3200 : 2080), 8)
