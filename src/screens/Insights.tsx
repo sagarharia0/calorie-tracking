@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { TrajectoryCard } from '../components/nutrition/TrajectoryCard'
 import { Icon, type IconName } from '../components/ui/Icon'
 import { TabBar } from '../components/ui/TabBar'
 import { Screen } from '../components/ui/Screen'
@@ -174,6 +175,8 @@ export default function Insights() {
       </div>
 
       <div className="scroll" style={{ flex: 1, padding: '8px 18px 90px' }}>
+        <TrajectoryCard />
+
         {/* Scoreboard */}
         <div className="card" style={{ marginBottom: 14 }}>
           <div className="section-title" style={{ marginBottom: 14 }}>This week</div>

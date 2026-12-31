@@ -3,9 +3,12 @@ import type { Day, Goal, Weight, Workout } from '../../types/firestore'
 import { addDays } from '../dateKey'
 import { besideFood, compareProtein, type Week } from './beside'
 import { averageFood, isFullDay } from './food'
-import { reviewGoal, reviewPeriod } from './review'
-import { lowestKcal, maintenanceKcal, proteinOf, startingTarget, trainingDays, withKcal } from './target'
-import { averageWeight, currentWeight } from './weight'
+import { estimateBurn, opportunity, trajectory } from './forecast'
+import { reviewGoal, insights, reviewPeriod, targetAdvice } from './review'
+import {
+  isClose, lowestKcal, maintenanceKcal, proteinOf, startingTarget, targetKcal, trainingDays, withKcal,
+} from './target'
+import { averageWeight, currentWeight, weighInDue } from './weight'
 
 const goal = (effectiveFrom: string, kcal = 2200, proteinPct = 25): Goal => ({
   id: effectiveFrom, effectiveFrom, kcal, proteinPct, fatPct: 30, carbsPct: 70 - proteinPct,
@@ -31,11 +34,18 @@ describe('weight', () => {
     expect(averageWeight(weights, '2026-01-12')).toBe(70)
     expect(averageWeight(weights, '2026-01-30')).toBeNull()
   })
-  it('is unknown once the last weigh-in is two weeks old', () => {
-    expect(currentWeight(weights, '2026-01-24')).toBe(70.5)
-    expect(currentWeight(weights, '2026-01-25')).toBeNull()
+  it('is unknown once the last weigh-in is four weeks old', () => {
+    expect(currentWeight(weights, '2026-02-07')).toBe(70.5)
+    expect(currentWeight(weights, '2026-02-08')).toBeNull()
     expect(currentWeight([], '2026-01-25')).toBeNull()
   })
+})
+
+it('asks for a weigh-in weekly, but not before the first or after giving up', () => {
+  const weights = [{ date: '2026-01-01', kg: 75 }]
+  const due = ['2026-01-07', '2026-01-08', '2026-01-28', '2026-01-29'].map((d) => weighInDue(weights, d))
+  expect(due).toEqual([false, true, true, false])
+  expect(weighInDue([], '2026-01-08')).toBe(false)
 })
 
 describe('food', () => {
@@ -63,7 +73,7 @@ describe('target', () => {
   it('suggests a small deficit with enough protein', () => {
     for (const kg of [45, 60, 75, 100, 140]) {
       for (const training of [0, 3, 7]) {
-        const t = startingTarget(kg, training)
+        const t = startingTarget(kg, maintenanceKcal(kg, training))
         const deficit = maintenanceKcal(kg, training) - t.kcal
         expect(deficit).toBeGreaterThan(0)
         expect(deficit).toBeLessThan(500)
@@ -72,7 +82,7 @@ describe('target', () => {
         expect(t.carbsPct + t.proteinPct + t.fatPct).toBe(100)
       }
     }
-    expect(startingTarget(75, 3)).toMatchObject({ kcal: 2200, proteinPct: 25 })
+    expect(startingTarget(75, maintenanceKcal(75, 3))).toMatchObject({ kcal: 2200, proteinPct: 25 })
   })
   it('keeps protein when calories change', () => {
     const t = withKcal(goal('2026-01-01', 2200, 25), 2100)
@@ -86,69 +96,212 @@ describe('target', () => {
   })
 })
 
-describe('review', () => {
-  const start = '2026-01-01'
-  const today = '2026-01-15'
-  const review = (perWeek: number, kcal: number, opts: { goalKcal?: number; fullDays?: number; weighIns?: number } = {}) =>
-    reviewGoal({
-      goals: [goal(start, opts.goalKcal ?? 2200)],
-      weights: run(start, 14, (date, i) => ({ date, kg: 75 + (perWeek * i) / 7 })).slice(0, opts.weighIns ?? 14),
-      days: run(start, 14, (d, i) => day(d, i < (opts.fullDays ?? 14) ? kcal : 400)),
-      trainingDays: 3,
-      today,
-    })!
-
-  it('covers the last finished fortnight of the goal', () => {
-    const g = goal('2026-03-20') // across the clock change
-    expect(reviewPeriod(g, '2026-04-02')).toBeNull()
-    expect(reviewPeriod(g, '2026-04-03')).toEqual({ from: '2026-03-20', to: '2026-04-02' })
-    expect(reviewPeriod(g, '2026-04-20')).toEqual({ from: '2026-04-03', to: '2026-04-16' })
-  })
-  it('leaves a slow loss or a steady weight alone, however much food was logged', () => {
-    expect(review(-0.3, 2200)).toMatchObject({ verdict: 'on-track', target: null })
-    expect(review(-0.3, 2200).kgPerWeek).toBeCloseTo(-0.3)
-    expect(review(0, 2200, { fullDays: 0 }).verdict).toBe('on-track')
-  })
-  it('makes small changes when the target was followed', () => {
-    expect(review(-1, 2200)).toMatchObject({ verdict: 'raise', target: { kcal: 2300 } })
-    expect(review(0.5, 2200)).toMatchObject({ verdict: 'lower', target: { kcal: 2100 } })
-  })
-  it("doesn't move a target that isn't being followed", () => {
-    expect(review(-1, 1800)).toMatchObject({ verdict: 'eat-more', target: null })
-    expect(review(0.5, 2600)).toMatchObject({ verdict: 'eat-less', target: null })
-    expect(review(0.5, 1900)).toMatchObject({ verdict: 'check-log', target: null })
-  })
-  it('never suggests eating less than now to someone losing fast', () => {
-    expect(review(-1, 2600)).toMatchObject({ verdict: 'raise-from-eaten', target: { kcal: 2700 } })
-  })
-  it('always moves from what was eaten, even just inside the target', () => {
-    expect(review(-1, 2305)).toMatchObject({ verdict: 'raise', target: { kcal: 2400 } })
-    expect(review(0.5, 2480, { goalKcal: 2600 })).toMatchObject({ verdict: 'lower', target: { kcal: 2400 } })
-  })
-  it('never goes below a sensible amount', () => {
-    const lowest = lowestKcal(75.5, 3)
-    expect(review(0.5, lowest + 50, { goalKcal: lowest + 50 }).target?.kcal).toBe(lowest)
-    expect(review(0.5, lowest, { goalKcal: lowest })).toMatchObject({ verdict: 'at-lowest', target: null })
-    expect(review(0.5, 1500, { goalKcal: 1500 }).verdict).toBe('at-lowest')
-  })
-  it('asks for more when too little is logged, without counting patchy days as low ones', () => {
-    expect(review(-1, 2200, { weighIns: 9 })).toMatchObject({ verdict: 'weigh-more', weighIns: [7, 2] })
-    expect(review(0.5, 2200, { fullDays: 7 })).toMatchObject({ verdict: 'log-more', food: { fullDays: 7, leftOut: 7, kcal: 2200 } })
-    expect(review(0.5, 2200, { fullDays: 8 }).verdict).toBe('lower')
-  })
-  it('sees no trend in weigh-ins bunched around the middle', () => {
-    const weighedOn = (dates: number[], change: number) => reviewGoal({
-      goals: [goal(start)],
-      weights: dates.map((n) => ({ date: addDays(start, n), kg: n < 7 ? 75 : 75 + change })),
-      days: run(start, 14, (d) => day(d, 2200)), trainingDays: 3, today,
+describe('forecast', () => {
+  const start = '2026-01-05' // a Monday
+  // Weekly weigh-ins and daily food that fit a real burn of `burn` kcal.
+  const life = (burn: number, eat: (date: string) => number, weeks: number, goalKcal = 2200) => {
+    let kg = 75
+    const weights: Weight[] = []
+    const days: Day[] = []
+    run(start, weeks * 7 + 1, (date, i) => {
+      if (i % 7 === 0) weights.push({ date, kg })
+      days.push(day(date, eat(date)))
+      kg += (eat(date) - burn) / 7700
     })
-    expect(weighedOn([4, 5, 6, 7, 8, 9], 0.2)).toMatchObject({ verdict: 'weigh-more', weighIns: [3, 3], target: null })
-    expect(weighedOn([0, 2, 4, 7, 9, 11], 0.1)).toMatchObject({ verdict: 'on-track' })
+    return { goals: [goal(start, goalKcal)], weights, days, trainingDays: 3, today: addDays(start, weeks * 7) }
+  }
+
+  it('uses the formula until there are 4 weigh-ins over 3 weeks, with food for half the days', () => {
+    const early = life(2700, () => 2200, 2)
+    expect(estimateBurn(early)).toMatchObject({ own: false, sd: 250, weighIns: 3 })
+    expect(estimateBurn(early)!.kcal).toBeCloseTo(maintenanceKcal(early.weights.at(-1)!.kg, 3))
+    const enough = life(2700, () => 2200, 3)
+    expect(estimateBurn(enough)!.own).toBe(true)
+    expect(estimateBurn({ ...enough, days: enough.days.slice(0, 8) })!.own).toBe(false)
+    expect(estimateBurn({ ...enough, weights: [] })).toBeNull()
   })
-  it('starts again when the goal changes', () => {
-    expect(reviewGoal({
-      goals: [goal('2026-01-10'), goal(start)], weights: [], days: [], trainingDays: 3, today,
-    })).toBeNull()
+  it('moves towards the real burn, and gets surer, as weeks add up', () => {
+    const [short, long] = [4, 12].map((w) => estimateBurn(life(2900, () => 2200, w))!)
+    expect(short.kcal).toBeGreaterThan(maintenanceKcal(75, 3))
+    expect(long.kcal).toBeGreaterThan(short.kcal)
+    expect(2900 - long.kcal).toBeLessThan((2900 - maintenanceKcal(75, 3)) / 4)
+    expect(long.sd).toBeLessThan(short.sd)
+  })
+  it("doesn't read days barely logged as days barely eaten", () => {
+    const full = life(2700, () => 2200, 6)
+    const patchy = { ...full, days: full.days.map((d, i) => (i % 4 === 0 ? day(d.date, 300) : d)) }
+    expect(estimateBurn(patchy)!.kcal).toBeCloseTo(estimateBurn(full)!.kcal, 0)
+    const [a, b] = [full, patchy].map((x) => trajectory(x)!.points.at(-1)!.yours!)
+    expect(b).toBeCloseTo(a, 1)
+  })
+
+  it('draws the plan and what was eaten from the first weigh-in to 12 weeks ahead', () => {
+    const l = life(2450, () => 2450, 4)
+    const t = trajectory(l)!
+    expect(t.points[0]).toMatchObject({ date: start })
+    expect(t.points[0].plan).toBe(t.points[0].yours)
+    expect(t.points.at(-1)!.date).toBe(addDays(l.today, 84))
+    expect(t.points.at(-1)!.yours! - t.points.at(-1)!.plan).toBeGreaterThan(2) // 250 a day over
+    expect(t.driftKg).toBeCloseTo(0, 0)
+  })
+  it('matches the plan when the plan is eaten', () => {
+    const last = trajectory(life(2450, () => 2200, 4))!.points.at(-1)!
+    expect(last.yours).toBeCloseTo(last.plan)
+  })
+  it('uses the goal active on each past day', () => {
+    const l = life(2450, () => 2450, 4)
+    const changed = trajectory({ ...l, goals: [goal(addDays(start, 14), 2200), goal(start, 2450)] })!
+    const same = trajectory(l)!
+    expect(changed.points[14].plan).toBeGreaterThan(same.points[14].plan)
+    const slope = (t: typeof same) => t.points[21].plan - t.points[20].plan
+    expect(slope(changed)).toBeCloseTo(slope(same), 2)
+  })
+  it('leaves out your line without a week of full days, and needs a goal and a weight', () => {
+    const l = life(2450, () => 2450, 4)
+    const t = trajectory({ ...l, days: l.days.slice(-6) })!
+    expect(t.points.at(-1)!.yours).toBeNull()
+    expect(t.driftKg).toBeNull()
+    expect(trajectory({ ...l, goals: [] })).toBeNull()
+    expect(trajectory({ ...l, weights: [] })).toBeNull()
+  })
+  it('notices weigh-ins drifting from the line', () => {
+    const l = life(2450, () => 2200, 3)
+    const weights = l.weights.map((w, i) => ({ ...w, kg: 75 + i }))
+    expect(trajectory({ ...l, weights })!.driftKg).toBeGreaterThan(1)
+  })
+
+  it('finds the weekends when they are the gap', () => {
+    const weekend = (d: string) => [0, 6].includes(new Date(`${d}T12:00`).getDay())
+    const l = life(2450, (d) => (weekend(d) ? 2900 : 2250), 4)
+    expect(opportunity(l)).toMatchObject({
+      kind: 'over', kcalGoal: 2200, weekend: { kcal: 2900, weekdayKcal: 2250, aim: 2200 },
+    })
+    // With weekdays under target, weekends can stay a little higher.
+    expect(opportunity(life(2450, (d) => (weekend(d) ? 3000 : 2100), 4))?.weekend).toMatchObject({ aim: 2450 })
+    // Weekends are the smaller part here.
+    expect(opportunity(life(2450, (d) => (weekend(d) ? 2900 : 2500), 4))).toMatchObject({ kind: 'over', weekend: null })
+  })
+  it('says when eating too little, about right, or short of protein', () => {
+    expect(opportunity(life(2450, () => 1900, 4))).toMatchObject({ kind: 'under', kcal: 1900 })
+    expect(opportunity(life(2450, () => 2250, 4))).toMatchObject({ kind: 'on-target', proteinLow: false })
+    const l = life(2450, () => 2200, 4)
+    expect(opportunity({ ...l, days: l.days.map((d) => day(d.date, 2200, 100)) })).toMatchObject({ kind: 'on-target', proteinLow: true })
+  })
+  it("doesn't judge a new target on days from the old one", () => {
+    const l = life(2450, () => 2450, 4)
+    const goals = [goal(addDays(l.today, -3), 2200), goal(start, 2450)]
+    expect(opportunity({ ...l, goals })).toMatchObject({ kind: 'log-more', daysNeeded: 4 })
+    expect(opportunity({ ...l, goals: [] })).toBeNull()
+  })
+
+  const review = (burn: number, goalKcal: number, eaten = goalKcal, weeks = 12) => {
+    const l = life(burn, () => eaten, weeks, goalKcal)
+    const workouts = run(addDays(start, -40), 130, (d, i) => (i % 7 < 3 ? [gym(d, 50)] : [])).flat()
+    return reviewGoal({ ...l, workouts })!
+  }
+  it('covers the last finished four weeks of the goal', () => {
+    const g = goal('2026-03-20') // across the clock change
+    expect(reviewPeriod(g, '2026-04-16')).toBeNull()
+    expect(reviewPeriod(g, '2026-04-17')).toEqual({ from: '2026-03-20', to: '2026-04-16' })
+    expect(reviewPeriod(g, '2026-05-20')).toEqual({ from: '2026-04-17', to: '2026-05-14' })
+  })
+  it('keeps a target that still fits, whether or not it was followed', () => {
+    expect(review(2450, 2200)).toMatchObject({ verdict: 'keep', target: null })
+    expect(review(2450, 2200, 2500)).toMatchObject({ verdict: 'keep', target: null })
+  })
+  it('changes one that does not, in small steps', () => {
+    expect(review(2900, 2200)).toMatchObject({ verdict: 'change', target: { kcal: 2350 } })
+    expect(review(2300, 2600)).toMatchObject({ verdict: 'change', target: { kcal: 2450 } })
+  })
+  it('never suggests less than a sensible amount', () => {
+    // Steady on 1,800 logged: well below what 75 kg should burn.
+    const low = (goalKcal: number) => review(1800, goalKcal, 1800)
+    const lowest = lowestKcal(75, 3)
+    for (const kcal of [1950, lowest, lowest + 50]) {
+      expect(low(kcal)).toMatchObject({ verdict: 'at-lowest', target: null, unusuallyLow: true }) // never raised
+    }
+    expect(low(lowest + 100)).toMatchObject({ verdict: 'change', target: { kcal: lowest }, unusuallyLow: true })
+  })
+  it("bases a first suggestion on your results once there are enough, whatever the goal's age", () => {
+    const at = (burn: number, eaten: number) => {
+      const l = life(burn, () => eaten, 8)
+      const goals = [goal(addDays(l.today, -14), 2050), goal(start, 2200)] // edited by hand
+      return targetAdvice({ ...l, goals, workouts: [] })
+    }
+    expect(at(2850, 2850).start!.kcal).toBeGreaterThan(startingTarget(75, maintenanceKcal(75, 4)).kcal + 150)
+    expect(at(1700, 1700)).toMatchObject({ start: null, logLooksShort: true }) // too low to be the whole story
+  })
+  it('never contradicts itself or Daily goals, whatever the target, burn and food', () => {
+    const seen = new Set<string>()
+    for (const burn of [1800, 2100, 2300, 2450, 2700, 3000]) {
+      for (const target of [1800, 2050, 2200, 2400, 2700, 3000]) {
+        for (const eaten of [1700, 2000, 2200, 2500, 2900]) {
+          for (const goalAge of [10, 30, 56]) {
+            for (const suggested of [true, false]) {
+              const l = life(burn, () => eaten, 8)
+              const goals = [{ ...goal(addDays(l.today, -goalAge), target), suggested }, goal('2025-01-01', target)]
+              const r = insights({ ...l, goals, workouts: [] })
+              const says = r.showAdvice ? r.advice!.kind : 'nothing'
+              const offered = r.target.review?.target ?? (r.target.fits ? null : r.target.start)
+              const at = JSON.stringify({ burn, target, eaten, goalAge, suggested })
+              seen.add(`${r.note?.kind ?? 'none'} ${says}`)
+              expect(r.note?.kind === 'change', at).toBe(!!offered)
+              if (offered && offered.kcal - target > 100) expect(['under', 'nothing', 'log-more'], at).toContain(says)
+              if (offered && target - offered.kcal > 100) expect(['over', 'nothing', 'log-more'], at).toContain(says)
+              if (r.target.fits) expect(r.note?.kind, at).not.toBe('off')
+              if (r.note?.kind === 'change' && r.note.way === 'same') {
+                expect(proteinOf(r.note.to), at).toBeGreaterThan(proteinOf(r.target.goal!))
+              }
+              // Never pushed further from what suits, unless a review just said to keep the target.
+              const suits = targetKcal(r.target.burn!.kcal)
+              if (r.target.burn!.own && r.target.review?.verdict !== 'keep') {
+                if (target - suits > 100) expect(says, at).not.toBe('under')
+                if (suits - target > 100) expect(says, at).not.toBe('over')
+                if (Math.abs(target - suits) > 100) expect(says, at).not.toBe('on-target')
+              }
+              if (r.target.review?.verdict === 'at-lowest') expect(r.note?.kind, at).toBe('check-log')
+              if (says === 'under') expect(r.driftFromPlanKg, at).toBeLessThan(0)
+              if (says === 'over') expect(r.driftFromPlanKg, at).toBeGreaterThan(0)
+            }
+          }
+        }
+      }
+    }
+    // Every kind of message came up, so the checks above weren't skipped.
+    for (const kind of ['change', 'check-log', 'off', 'none']) {
+      expect([...seen].some((s) => s.startsWith(kind)), kind).toBe(true)
+    }
+  })
+  it("doesn't call a small difference, or extra protein, a wrong target", () => {
+    const first = (proteinPct: number, eaten: number) => insights({
+      goals: [goal(start, 2200, proteinPct)], weights: [{ date: addDays(start, 9), kg: 75 }],
+      days: run(start, 10, (d) => day(d, eaten)), workouts: [], today: addDays(start, 10),
+    })
+    expect(first(30, 2700)).toMatchObject({ note: null, showAdvice: true, advice: { kind: 'over' } })
+    expect(first(15, 2700)).toMatchObject({ note: { kind: 'change', way: 'same' }, showAdvice: true, advice: { kind: 'over' } })
+    const suggested = startingTarget(75, maintenanceKcal(75, 4))
+    expect(isClose({ ...suggested, proteinPct: 40, carbsPct: 30 }, suggested)).toBe(true)
+  })
+  it('agrees with Daily goals when the target is exactly at the limit', () => {
+    const l = life(2700, () => 2700, 8)
+    const { start: suggested } = insights({ ...l, goals: [goal(l.today)], workouts: [] }).target
+    const goals = [{ ...goal(addDays(l.today, -10), suggested!.kcal - 100, 40) }]
+    expect(insights({ ...l, goals, workouts: [] })).toMatchObject({ target: { fits: true }, note: null })
+  })
+  it('judges carrying on from today, not from weeks ago', () => {
+    const l = life(2450, (d) => (d < addDays(start, 28) ? 3200 : 2080), 8)
+    const r = insights({ ...l, goals: [{ ...goal(start), suggested: true }], workouts: [] })
+    expect(r.advice!.kind).toBe('under')
+    expect(r.driftFromPlanKg).toBeLessThan(0)
+  })
+  it('gives the same answer all through the next four weeks', () => {
+    const l = life(2900, () => 2200, 6)
+    const at = (today: string) => reviewGoal({ ...l, workouts: [], today })
+    expect(at(addDays(start, 41))).toEqual(at(addDays(start, 29)))
+  })
+  it('asks for more before using your results', () => {
+    const l = life(2450, () => 2200, 4)
+    expect(reviewGoal({ ...l, workouts: [], weights: l.weights.slice(-2) })).toMatchObject({ verdict: 'need-more', target: null })
   })
 })
 

@@ -21,7 +21,7 @@ const live = (read: () => unknown[]) => (cb: (v: unknown[]) => void) => {
 }
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user }) }))
 vi.mock('../lib/firebase', () => ({}))
-vi.mock('../lib/cloud', () => ({}))
+vi.mock('../lib/cloud', () => ({ insightSummary: async () => ({ whatsWorking: '', swapOpportunity: null }) }))
 vi.mock('../lib/repo/weights', () => ({
   saveWeight: h.saveWeight,
   deleteWeight: vi.fn(),
@@ -52,8 +52,6 @@ const today = todayKey()
 const refresh = () => h.notify.forEach((send) => send())
 const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter>)
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
-const fortnight = <T,>(make: (date: string, i: number) => T) =>
-  Array.from({ length: 14 }, (_, i) => make(addDays(today, i - 14), i))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -83,7 +81,7 @@ it('goes from a first weigh-in to a target, only when accepted', async () => {
   h.goals = [{ id: 'g', effectiveFrom: addDays(today, -3), kcal: 3000, carbsPct: 60, proteinPct: 10, fatPct: 30, weeklyUnitsTarget: 10 }]
   open('/goals')
   expect(screen.getByText(/Add your body weight to get/)).toBeTruthy()
-  click(/^Body weight/)
+  click('Add your weight')
   fireEvent.change(screen.getByLabelText('Weight in kg'), { target: { value: '75' } })
   click('Save')
   await screen.findByText('Saved.')
@@ -111,36 +109,71 @@ it('goes from a first weigh-in to a target, only when accepted', async () => {
   })
 })
 
-it('offers the two-week review once, and explains left out days', async () => {
-  h.goals = [{ id: 'g', effectiveFrom: addDays(today, -14), kcal: 2200, carbsPct: 45, proteinPct: 25, fatPct: 30, suggested: true }]
-  h.weights = fortnight((date, i) => ({ date, kg: 75 - i * 0.2 }))
-  h.days = fortnight((date, i): Day => ({
-    id: date, date, labelIds: [],
-    totals: { kcal: i < 2 ? 500 : 2200, p_g: 100, c_g: 0, f_g: 0, alcohol_g: 0, units: 0, mealCount: 1 },
-  }))
-  open('/')
-  click('Your two-week food review is ready')
-  const card = within(screen.getByRole('region', { name: 'Two-week review' }))
-  expect(card.getByText(/down about 1.4 kg a week/)).toBeTruthy()
-  expect(card.getByText(/2,300 kcal/)).toBeTruthy()
-  expect(card.getByText(/^2 days left out/)).toBeTruthy()
-  expect(card.getByText(/Protein averaged 100 g of 138 g/)).toBeTruthy()
-  cleanup()
-  open('/')
-  expect(screen.queryByText('Your two-week food review is ready')).toBeNull()
+const weeks = (n: number, kcal: number, perWeek: number, start = 75) => {
+  h.goals = [{ id: 'g', effectiveFrom: addDays(today, -n * 7), kcal: 2200, carbsPct: 45, proteinPct: 25, fatPct: 30 }]
+  h.weights = Array.from({ length: n }, (_, i) => ({ date: addDays(today, (i - n) * 7), kg: start + i * perWeek }))
+  h.days = Array.from({ length: n * 7 }, (_, i): Day => {
+    const date = addDays(today, i - n * 7)
+    return { id: date, date, labelIds: [], totals: { kcal: i % 10 === 0 ? 500 : kcal, p_g: 100, c_g: 0, f_g: 0, alcohol_g: 0, units: 0, mealCount: 1 } }
+  })
+}
+
+it('shows where weight is heading in Insights, and what to improve', () => {
+  weeks(6, 2500, 0.1)
+  open('/insights')
+  const card = within(screen.getByRole('region', { name: 'Where your weight is heading' }))
+  const chart = card.getByRole('slider')
+  expect(chart.getAttribute('aria-valuetext')).toMatch(/kg on what you've eaten, .* kg on your plan/)
+  expect(card.getByText('Trim about 300 kcal a day')).toBeTruthy()
+  expect(card.getByText(/Protein averages 100 g of 138 g/)).toBeTruthy()
+  expect(card.getByText(/^Leaves out/)).toBeTruthy()
+  const end = chart.getAttribute('aria-valuetext')
+  fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+  expect(chart.getAttribute('aria-valuetext')).not.toBe(end)
 })
 
-it('gives one recommendation once a review has a weight trend', () => {
-  h.goals = [{ id: 'g', effectiveFrom: addDays(today, -14), kcal: 2600, carbsPct: 45, proteinPct: 25, fatPct: 30 }]
-  h.weights = fortnight((date) => ({ date, kg: 75 }))
-  open('/goals')
-  expect(screen.getByText(/Keep your target/)).toBeTruthy()
+it('explains what it needs before there is anything to show', () => {
+  open('/insights')
+  expect(screen.getByRole('button', { name: 'Set a goal' })).toBeTruthy()
+  cleanup()
+  weeks(1, 2200, 0)
+  h.weights = []
+  open('/insights')
+  click('Add your weight')
+  expect(screen.getByLabelText('Weight in kg')).toBeTruthy()
+})
+
+it('asks for a weigh-in on Today only when one is due', () => {
+  h.goals = [{ id: 'g', effectiveFrom: today, kcal: 2200, carbsPct: 45, proteinPct: 25, fatPct: 30 }]
+  const asks = (weights: Weight[]) => {
+    h.weights = weights
+    cleanup()
+    open('/')
+    return screen.queryByText('Time for your weekly weigh-in') !== null
+  }
+  expect(asks([])).toBe(false)
+  expect(asks([{ date: addDays(today, -6), kg: 75 }])).toBe(false)
+  expect(asks([{ date: addDays(today, -7), kg: 75 }])).toBe(true)
+  expect(screen.queryByText('Body weight')).toBeNull()
+})
+
+it('offers the four-week review once, with one recommendation', () => {
+  weeks(8, 2200, -0.6)
+  h.weights = [...h.weights, { date: today, kg: 70.2 }]
+  open('/')
+  click('Your four-week target review is ready')
+  const card = within(screen.getByRole('region', { name: 'Four-week review' }))
+  expect(card.getByText(/2,350 kcal/)).toBeTruthy()
+  expect(card.getByRole('button', { name: 'Use this from today' })).toBeTruthy()
   expect(screen.queryByRole('region', { name: 'Suggested target' })).toBeNull()
+  cleanup()
+  open('/')
+  expect(screen.queryByText('Your four-week target review is ready')).toBeNull()
 
   cleanup()
-  h.weights = h.weights.slice(-2) // no trend yet, so the formula still helps
+  h.weights = h.weights.slice(-1) // too little to go on, so the formula still helps
   open('/goals')
-  expect(screen.getByText(/Not enough weigh-ins/)).toBeTruthy()
+  expect(screen.getByText(/you had 1/)).toBeTruthy()
   expect(screen.getByRole('region', { name: 'Suggested target' })).toBeTruthy()
 })
 
@@ -171,15 +204,45 @@ it('locks the form while a slow save finishes, so the next entry is safe', async
   expect([kg, date].map((el) => (el as HTMLInputElement).disabled)).toEqual([false, false])
 })
 
-it('never tells someone eating over their target to eat up to it', () => {
-  h.goals = [{ id: 'g', effectiveFrom: addDays(today, -14), kcal: 2200, carbsPct: 45, proteinPct: 25, fatPct: 30 }]
-  h.weights = fortnight((date, i) => ({ date, kg: 75 - i * 0.2 }))
-  const eat = (kcal: number) => {
-    h.days = fortnight((date, i) => ({ id: date, date, labelIds: [], totals: { kcal: i < 7 ? kcal : 0, p_g: 140 } }))
+it('points at the target when following it would add weight', () => {
+  weeks(6, 2500, 0.1)
+  h.goals = [{ ...(h.goals[0] as Goal), kcal: 3000 }]
+  open('/insights')
+  click('Check your target')
+  expect(screen.getByText('Daily goals')).toBeTruthy()
+})
+
+it("doesn't send you to change a target when there's no change on offer", () => {
+  weeks(6, 2500, 0.1)
+  // Just accepted a step down that isn't the whole way yet.
+  h.goals = [{ ...(h.goals[0] as Goal), kcal: 2850, effectiveFrom: today, suggested: true }]
+  open('/insights')
+  expect(screen.queryByRole('button', { name: 'Check your target' })).toBeNull()
+  expect(screen.getByText(/Your next review, on/)).toBeTruthy()
+  expect(screen.getByText('What to improve')).toBeTruthy()
+})
+
+it("doesn't say to eat up to a target that's too high", () => {
+  weeks(6, 2500, 0)
+  const insights = (eaten: number) => {
+    h.goals = [{ ...(h.goals[0] as Goal), kcal: 2850, effectiveFrom: addDays(today, -10), suggested: true }]
+    h.days = (h.days as Day[]).map((d) => ({ ...d, totals: { ...d.totals, kcal: d.date < addDays(today, -10) ? 2500 : eaten } }))
     cleanup()
-    open('/goals')
-    return screen.getByRole('region', { name: 'Two-week review' }).textContent
+    open('/insights')
+    return screen.getByRole('region', { name: 'Where your weight is heading' }).textContent
   }
-  expect(eat(2600)).toContain('good for muscle. Only 7 full days')
-  expect(eat(1900)).toContain('so eat up to your target. Only 7 full days')
+  for (const eaten of [2500, 2850]) {
+    const text = insights(eaten)
+    expect(text).toContain('Your target may still be too high')
+    expect(text).toContain('Protein averages')
+    expect(text).not.toMatch(/kcal more a day|Right on plan|close to your target/)
+  }
+  expect(insights(3200)).toContain('Trim about 350 kcal a day')
+})
+
+it('says when there is enough for the next review, though not for the last one', () => {
+  weeks(6, 2500, 0)
+  h.weights = [28, 21, 14, 7, 0].map((n) => ({ date: addDays(today, -n), kg: 75 }))
+  open('/goals')
+  expect(screen.getByText(/You have enough now, so the next review will/)).toBeTruthy()
 })

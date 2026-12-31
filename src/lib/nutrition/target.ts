@@ -57,15 +57,22 @@ function split(kcal: number, proteinG: number, fatPct: number): Split {
   return { kcal, proteinPct, fatPct, carbsPct: 100 - fatPct - proteinPct }
 }
 
-export function startingTarget(kg: number, trainingDays: number): Split {
-  return split(to50(maintenanceKcal(kg, trainingDays) * (1 - DEFICIT)), kg * PROTEIN_G_PER_KG, FAT_PCT)
+// A small deficit from what's burned.
+export const targetKcal = (burned: number): number => to50(burned * (1 - DEFICIT))
+
+export function startingTarget(kg: number, burned: number): Split {
+  return split(targetKcal(burned), kg * PROTEIN_G_PER_KG, FAT_PCT)
 }
 
 // Same protein and share of fat, different calories.
 export const withKcal = (goal: Split, kcal: number): Split => split(kcal, proteinOf(goal), goal.fatPct)
 
-export const isClose = (a: Split, b: Split): boolean =>
-  Math.abs(a.kcal - b.kcal) <= 100 && Math.abs(proteinOf(a) - proteinOf(b)) <= proteinOf(b) * 0.1
+// Within this is the same target, as the estimates aren't that exact.
+export const TOLERANCE_KCAL = 100
+
+// More protein than suggested is fine.
+export const isClose = (goal: Split, suggested: Split): boolean =>
+  Math.abs(goal.kcal - suggested.kcal) <= TOLERANCE_KCAL && proteinOf(goal) >= proteinOf(suggested) * 0.9
 
 const WEEKS = 4
 

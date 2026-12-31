@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ProgressChart } from '../components/training/ProgressChart'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { TabBar } from '../components/ui/TabBar'
 import { useAuth } from '../contexts/AuthContext'
 import { useWeights } from '../hooks/useWeights'
 import { daysBetween, formatPastDate, todayKey } from '../lib/dateKey'
-import { averageWeight, round1 } from '../lib/nutrition/weight'
+import { round1 } from '../lib/nutrition/weight'
 import { deleteWeight, saveWeight } from '../lib/repo/weights'
 import type { DateKey } from '../types/firestore'
 
@@ -29,7 +28,6 @@ export default function BodyWeight() {
 
   const all = weights ?? []
   const last = all.at(-1)
-  const average = last ? averageWeight(all, last.date) : null
   const existing = all.find((w) => w.date === date)
   const value = round1(Number(kg))
   const valid = value >= 30 && value <= 300 && date !== '' && date <= today
@@ -116,18 +114,12 @@ export default function BodyWeight() {
           {status === 'saved' && <div role="status" style={{ fontSize: 13, fontWeight: 600 }}>Saved.</div>}
           {status === 'failed' && <div role="alert" style={{ color: 'var(--danger)', fontWeight: 600 }}>That didn't work. Try again.</div>}
           <div className="muted" style={{ fontSize: 12.5, fontWeight: 500, lineHeight: 1.45 }}>
-            Best first thing in the morning, before eating. Three or more times a week is enough.
+            Once a week is enough. The same morning each week, before eating, works best.
           </div>
         </form>
 
-        {last && average !== null && (
+        {last && (
           <>
-            <ProgressChart
-              title="7-day average"
-              unit="kg"
-              points={all.map((w) => ({ date: w.date, value: round1(averageWeight(all, w.date)!) }))}
-              note="Each point averages the 7 days up to it, because food and water can move one reading by a kilo or more."
-            />
             <div>
               <div className="section-title" style={{ margin: '6px 4px 8px' }}>Weigh-ins</div>
               <div className="card" style={{ padding: '4px 4px 4px 14px' }}>
@@ -155,7 +147,7 @@ export default function BodyWeight() {
         )}
         {weights?.length === 0 && (
           <div className="card muted" style={{ fontSize: 13, fontWeight: 600 }}>
-            Your average and chart will show here.
+            Your weigh-ins will show here, and on the chart in Insights.
           </div>
         )}
       </div>
