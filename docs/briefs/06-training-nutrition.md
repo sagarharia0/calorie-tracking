@@ -12,3 +12,5 @@
 **Watch for:** days with little logged aren't low-calorie days; exclude incomplete ones and say so. Goals are dated records (`effectiveFrom`), so compare each day with the goal active then. Don't suggest aggressive deficits.
 
 **Done when:** calculations are tested, including missing days and changed goals.
+
+**Changed after first use:** weigh-ins are weekly at most and reviews every four weeks. Insights leads with a forecast of the plan against what was really eaten.

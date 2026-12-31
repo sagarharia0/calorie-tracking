@@ -1,11 +1,9 @@
 import { useNavigate } from 'react-router-dom'
 import { TargetAdvice } from '../components/nutrition/TargetAdvice'
-import { WeightRow } from '../components/nutrition/WeightRow'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { TabBar } from '../components/ui/TabBar'
 import { useActiveGoal } from '../hooks/useActiveGoal'
-import { useWeights } from '../hooks/useWeights'
 import { todayKey, formatShortDate } from '../lib/dateKey'
 import { gramsFromGoal } from '../lib/macros'
 import type { Goal } from '../types/firestore'
@@ -15,7 +13,6 @@ export default function Goals() {
   const today = todayKey()
   const { goal: activeGoal, goals, loading } = useActiveGoal(today)
 
-  const { weights } = useWeights()
 
   return (
     <Screen label="Goals">
@@ -57,8 +54,7 @@ export default function Goals() {
 
         {activeGoal && <ActiveGoalCard goal={activeGoal} />}
 
-        {!loading && weights && <TargetAdvice goals={goals} weights={weights} />}
-        <WeightRow weights={weights} />
+        <TargetAdvice />
 
         <div className="section-title" style={{ padding: '20px 4px 8px' }}>History</div>
         {goals.length === 0 ? (

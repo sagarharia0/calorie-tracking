@@ -13,7 +13,7 @@ const TABS: { id: TabId; label: string; ic: IconName; path: string }[] = [
 
 function activeFromPath(pathname: string): TabId {
   if (pathname.startsWith('/train')) return 'train'
-  if (pathname.startsWith('/insights')) return 'insights'
+  if (pathname.startsWith('/insights') || pathname.startsWith('/weight')) return 'insights'
   if (pathname.startsWith('/good-foods')) return 'foods'
   if (
     pathname.startsWith('/settings') ||
