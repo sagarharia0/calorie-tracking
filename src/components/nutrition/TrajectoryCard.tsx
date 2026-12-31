@@ -3,39 +3,28 @@ import { useNavigate } from 'react-router-dom'
 import { useNutrition } from '../../hooks/useNutrition'
 import { addDays, formatShortDate, todayKey } from '../../lib/dateKey'
 import { FULL_DAY_SHARE } from '../../lib/nutrition/food'
-import { AHEAD_DAYS, KCAL_PER_KG, opportunity, plannedGain, trajectory, type Opportunity, type Trajectory } from '../../lib/nutrition/forecast'
-import { targetAdvice } from '../../lib/nutrition/review'
+import { AHEAD_DAYS, KCAL_PER_KG, type Opportunity, type Trajectory } from '../../lib/nutrition/forecast'
+import { insights } from '../../lib/nutrition/review'
+import { proteinOf } from '../../lib/nutrition/target'
 import { TrajectoryChart } from './TrajectoryChart'
 
 const kcal = (n: number) => `${n.toLocaleString('en-GB')} kcal`
 const near10 = (n: number) => kcal(Math.round(n / 10) * 10)
 const DRIFT_KG = 1
-const GAIN_KG = 1
 
 // Where the owner's weight is heading, and the one change that would help most.
 export function TrajectoryCard() {
   const navigate = useNavigate()
   const today = todayKey()
   const { data, error } = useNutrition(today)
-  const result = useMemo(() => {
-    if (!data) return null
-    const target = targetAdvice({ ...data, today })
-    return {
-      target,
-      path: trajectory({ ...data, today, trainingDays: target.training.perWeek }),
-      advice: opportunity({ ...data, today }),
-    }
-  }, [data, today])
+  const result = useMemo(() => data && insights({ ...data, today }), [data, today])
 
   if (error) {
     return <Card>Couldn't load your weight and food. Try again when you have signal.</Card>
   }
   if (!result) return null
-  const { target, path, advice } = result
+  const { target, path, note, advice, showAdvice, driftFromPlanKg } = result
   const { goal } = target
-  const gain = path ? plannedGain(path, today) : 0
-  const end = path?.points.at(-1)
-  const apart = end && end.yours !== null ? end.yours - end.plan : 0
 
   if (!goal) {
     return (
@@ -52,27 +41,32 @@ export function TrajectoryCard() {
       ) : (
         'Add your weight to see where your plan should take it, and where what you eat is really taking it. After that, once a week is enough.'
       )}
-      {gain >= GAIN_KG && target.canChange ? (
-        <Block title="Your target needs changing">
-          At {kcal(goal.kcal)} a day, the plan itself would add about {gain.toFixed(1)} kg in 12 weeks. Building muscle
-          while losing fat needs a little less than you burn.
+      {note?.kind === 'change' && (
+        <Block title={{ up: 'Your target looks too low', down: 'Your target looks too high', same: 'Your target needs more protein' }[note.way]}>
+          {{
+            up: 'A bigger gap than intended costs muscle.',
+            down: "It doesn't leave the small gap that loses fat slowly.",
+            same: 'The calories suit you, but more protein would build more muscle.',
+          }[note.way]}{' '}
+          Daily goals suggests {kcal(note.to.kcal)} and {proteinOf(note.to)} g of protein.
           <button className="btn accent" style={{ marginTop: 12 }} onClick={() => navigate('/goals')}>Check your target</button>
         </Block>
-      ) : (
-        <>
-          {gain >= GAIN_KG && (
-            <Block title="Your target may still be too high">
-              It would add about {gain.toFixed(1)} kg in 12 weeks. Your next review, on{' '}
-              {formatShortDate(target.nextReview!)}, will check it against your results.
-              {advice?.proteinLow && advice.kind !== 'log-more' && advice.kind !== 'over' && <Protein advice={advice} />}
-            </Block>
-          )}
-          {/* A target that's too high is no reason to eat more, or to be told all is well. */}
-          {advice && (gain < GAIN_KG || advice.kind === 'log-more' || advice.kind === 'over') && (
-            <Advice advice={advice} apart={apart} />
-          )}
-        </>
       )}
+      {note?.kind === 'check-log' && (
+        <Block title="Check your food log">
+          Your weight is holding on less food than someone your size should need, so some is probably missing. Snacks,
+          drinks and cooking oil are the usual ones.
+        </Block>
+      )}
+      {note?.kind === 'too-high' && (
+        <Block title="Your target may still be too high">
+          It would add about {note.gainKg.toFixed(1)} kg in 12 weeks. Your next review, on{' '}
+          {formatShortDate(target.nextReview!)}, will check it against your results.
+        </Block>
+      )}
+      {advice && (showAdvice
+        ? <Advice advice={advice} drift={driftFromPlanKg} />
+        : advice.proteinLow && advice.kind !== 'log-more' && <Protein advice={advice} />)}
       {path && <Certainty path={path} />}
       <button className="btn ghost" style={{ marginTop: 12 }} onClick={() => navigate('/weight')}>
         {path ? 'Weigh-ins' : 'Add your weight'}
@@ -88,7 +82,7 @@ const Card = ({ children }: { children: ReactNode }) => (
   </section>
 )
 
-function Advice({ advice: a, apart }: { advice: Opportunity; apart: number }) {
+function Advice({ advice: a, drift }: { advice: Opportunity; drift: number }) {
   const gap = Math.round(Math.abs(a.kcal - a.kcalGoal) / 10) * 10
   if (a.kind === 'log-more') {
     return (
@@ -110,8 +104,8 @@ function Advice({ advice: a, apart }: { advice: Opportunity; apart: number }) {
         : <>You average {near10(a.kcal)} against a target of {kcal(a.kcalGoal)}, across the whole week.</>)}
       {a.kind === 'under' && <>You average {near10(a.kcal)} against a target of {kcal(a.kcalGoal)}. Losing weight faster than planned costs muscle.</>}
       {a.kind === 'on-target' && <>You average {near10(a.kcal)}, close to your target of {kcal(a.kcalGoal)}.{!a.proteinLow && ' Keep going.'}</>}
-      {a.kind !== 'on-target' && Math.abs(apart) >= 0.5 && (
-        <> Carry on as now, and you'd be about {Math.abs(apart).toFixed(1)} kg {apart > 0 ? 'above' : 'below'} your plan by {formatShortDate(addDays(todayKey(), AHEAD_DAYS))}.</>
+      {(a.kind === 'over' ? drift >= 0.5 : a.kind === 'under' && drift <= -0.5) && (
+        <> From today, carrying on like this {drift > 0 ? 'adds' : 'takes off'} about {Math.abs(drift).toFixed(1)} kg compared with your plan by {formatShortDate(addDays(todayKey(), AHEAD_DAYS))}.</>
       )}
       {a.proteinLow && <Protein advice={a} />}
       {a.leftOut > 0 && (

@@ -4,7 +4,7 @@ import { addDays } from '../dateKey'
 import { besideFood, compareProtein, type Week } from './beside'
 import { averageFood, isFullDay } from './food'
 import { estimateBurn, opportunity, plannedGain, trajectory } from './forecast'
-import { reviewGoal, reviewPeriod, targetAdvice } from './review'
+import { reviewGoal, insights, reviewPeriod, targetAdvice } from './review'
 import { lowestKcal, maintenanceKcal, proteinOf, startingTarget, trainingDays, withKcal } from './target'
 import { averageWeight, currentWeight, weighInDue } from './weight'
 
@@ -232,7 +232,44 @@ describe('forecast', () => {
       return targetAdvice({ ...l, goals, workouts: [] })
     }
     expect(at(2850, 2850).start!.kcal).toBeGreaterThan(startingTarget(75, maintenanceKcal(75, 4)).kcal + 150)
-    expect(at(1700, 1700)).toMatchObject({ start: null, canChange: false }) // too low to be the whole story
+    expect(at(1700, 1700)).toMatchObject({ start: null, logLooksShort: true }) // too low to be the whole story
+  })
+  it('never contradicts itself or Daily goals, whatever the target, burn and food', () => {
+    const seen = new Set<string>()
+    for (const burn of [1800, 2100, 2300, 2450, 2700, 3000]) {
+      for (const target of [1800, 2050, 2200, 2400, 2700, 3000]) {
+        for (const eaten of [1700, 2000, 2200, 2500, 2900]) {
+          for (const goalAge of [10, 30, 56]) {
+            for (const suggested of [true, false]) {
+              const l = life(burn, () => eaten, 8)
+              const goals = [{ ...goal(addDays(l.today, -goalAge), target), suggested }, goal('2025-01-01', target)]
+              const r = insights({ ...l, goals, workouts: [] })
+              const says = r.showAdvice ? r.advice!.kind : 'nothing'
+              const offered = r.target.review?.target ?? (r.target.fits ? null : r.target.start)
+              const at = JSON.stringify({ burn, target, eaten, goalAge, suggested })
+              seen.add(`${r.note?.kind ?? 'none'} ${says}`)
+              expect(r.note?.kind === 'change', at).toBe(!!offered)
+              if (offered && offered.kcal > target) expect(['under', 'nothing', 'log-more'], at).toContain(says)
+              if (offered && offered.kcal < target) expect(['over', 'nothing', 'log-more'], at).toContain(says)
+              if (r.note?.kind === 'too-high') expect(['over', 'nothing', 'log-more'], at).toContain(says)
+              if (r.target.review?.verdict === 'at-lowest') expect(r.note?.kind, at).toBe('check-log')
+              if (says === 'under') expect(r.driftFromPlanKg, at).toBeLessThan(0)
+              if (says === 'over') expect(r.driftFromPlanKg, at).toBeGreaterThan(0)
+            }
+          }
+        }
+      }
+    }
+    // Every kind of message came up, so the checks above weren't skipped.
+    for (const kind of ['change', 'check-log', 'too-high', 'none']) {
+      expect([...seen].some((s) => s.startsWith(kind)), kind).toBe(true)
+    }
+  })
+  it('judges carrying on from today, not from weeks ago', () => {
+    const l = life(2450, (d) => (d < addDays(start, 28) ? 3200 : 2080), 8)
+    const r = insights({ ...l, goals: [{ ...goal(start), suggested: true }], workouts: [] })
+    expect(r.advice!.kind).toBe('under')
+    expect(r.driftFromPlanKg).toBeLessThan(0)
   })
   it('gives the same answer all through the next four weeks', () => {
     const l = life(2900, () => 2200, 6)

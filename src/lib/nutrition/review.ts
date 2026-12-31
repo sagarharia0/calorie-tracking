@@ -1,7 +1,9 @@
 import { addDays, daysBetween } from '../dateKey'
 import { activeGoalFor } from '../insightsCalc'
 import type { DateKey, Goal, Workout } from '../../types/firestore'
-import { estimateBurn, type Burn, type Inputs } from './forecast'
+import {
+  estimateBurn, opportunity, plannedGain, trajectory, type Burn, type Inputs, type Opportunity,
+} from './forecast'
 import {
   isClose, lowestKcal, startingTarget, targetKcal, trainingDays, withKcal, type Split,
 } from './target'
@@ -78,7 +80,57 @@ export function targetAdvice(inputs: Omit<Inputs, 'trainingDays'> & { workouts: 
   const fits = !!start && !!goal && isClose(goal, start)
   return {
     goal, review, training, kg, burn, start, fits,
-    canChange: !!review?.target || (!!start && !fits),
+    // Weight is holding on less food than anyone this size should need.
+    logLooksShort: review?.verdict === 'at-lowest'
+      || (!!burn?.own && kg !== null && targetKcal(burn.kcal) < lowestKcal(kg, training.perWeek)),
     nextReview: goal && addDays(review?.period.to ?? addDays(goal.effectiveFrom, -1), REVIEW_DAYS + 1),
+  }
+}
+
+const GAIN_KG = 1
+
+export type TargetNote =
+  | { kind: 'change'; to: Split; way: 'up' | 'down' | 'same' } // Daily goals has a new target to offer
+  | { kind: 'check-log' }
+  | { kind: 'too-high'; gainKg: number } // but the next review has to confirm it
+  | null
+
+// Everything Insights says, decided in one place so it can't contradict itself
+// or Daily goals. The target comes first: advice on following it is dropped
+// when it would push the other way.
+export function insights(inputs: Omit<Inputs, 'trainingDays'> & { workouts: Workout[] }) {
+  const { today } = inputs
+  const target = targetAdvice(inputs)
+  const path = trajectory({ ...inputs, trainingDays: target.training.perWeek })
+  const gainKg = path ? plannedGain(path, today) : 0
+  const to = target.review?.target ?? (target.fits ? null : target.start)
+
+  let note: TargetNote = null
+  if (to && target.goal) {
+    const step = to.kcal - target.goal.kcal
+    note = { kind: 'change', to, way: step > 0 ? 'up' : step < 0 ? 'down' : 'same' }
+  } else if (target.logLooksShort) {
+    note = { kind: 'check-log' }
+  } else if (gainKg >= GAIN_KG) {
+    note = { kind: 'too-high', gainKg }
+  }
+
+  const advice = opportunity(inputs)
+  const way = note?.kind === 'too-high' ? 'down' : note?.kind === 'change' ? note.way : null
+  const allowed: Opportunity['kind'][] =
+    note?.kind === 'check-log' ? ['log-more']
+      : way === 'up' ? ['log-more', 'under']
+        : way === 'down' ? ['log-more', 'over']
+          : ['log-more', 'under', 'over', 'on-target']
+
+  // What carrying on as now does from here, leaving out any gap already there.
+  const gap = (date: DateKey) => {
+    const p = path?.points.find((x) => x.date === date)
+    return p && p.yours !== null ? p.yours - p.plan : 0
+  }
+  return {
+    target, path, note, advice,
+    showAdvice: !!advice && allowed.includes(advice.kind),
+    driftFromPlanKg: path ? gap(path.points.at(-1)!.date) - gap(today) : 0,
   }
 }
