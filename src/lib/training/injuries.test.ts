@@ -514,6 +514,38 @@ describe('sessions and scores', () => {
     }
   })
 
+  const totals = (x: { exercises: { exerciseId: string; sets: unknown[] }[] }) =>
+    x.exercises.filter((e) => getExercise(e.exerciseId)!.group === 'squat').map((e) => [e.exerciseId, e.sets.length])
+  const sore = () => {
+    const s = newSession('w', PLAN[1], [])
+    s.exercises[0].sets.slice(0, 2).forEach((x) => { x.kg = '60'; x.done = true })
+    return s
+  }
+
+  it('adds nothing when it was swapped before the injury was reported', () => {
+    const s = sore()
+    s.exercises[0].hurt = true
+    s.exercises.splice(0, 1, ...swapExercise(s.exercises[0], 'leg-press', []))
+    for (const finished of [false, true]) {
+      s.exercises[1].sets.forEach((x) => { x.done = finished })
+      const hurt = adjustSession(s, [], knee)
+      expect(totals(hurt)).toEqual([['squat', 2], ['leg-press', 3]])
+      expect(hurt.exercises[1].paused).toBe(true)
+      expect(totals(adjustSession(hurt, [], []))).toEqual([['squat', 2], ['leg-press', 3]])
+    }
+  })
+
+  it('keeps the same number of sets when the stand-in is swapped too', () => {
+    const hurt = adjustSession(sore(), [], knee)
+    expect(totals(hurt)).toEqual([['squat', 2], ['leg-press', 3]])
+    hurt.exercises.splice(1, 1, ...swapExercise(hurt.exercises[1], 'goblet-squat', [], knee))
+    expect(totals(adjustSession(hurt, [], []))).toEqual([['squat', 5]])
+    hurt.exercises[1].sets.forEach((x) => { x.done = true })
+    for (const after of [[], knee, [hurts('knee', { betterAt: yesterday })]]) {
+      expect(totals(adjustSession(hurt, [], after))).toEqual([['squat', 2], ['goblet-squat', 3]])
+    }
+  })
+
   it('never makes a light exercise heavier when it hurts again', () => {
     const s = newSession('w', PLAN[2], pressed, [hurts('knee', { betterAt: yesterday })])
     expect(s.exercises[press(s)].sets[0].kg).toBe('70')

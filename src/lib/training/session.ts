@@ -227,8 +227,15 @@ export function swapExercise(ex: SessionExercise, id: string, history: Workout[]
     ...buildExercise(id, Math.max(1, ex.sets.length - done), history, injuries),
     ...(setsLeft === undefined ? {} : { plannedSets: setsLeft }),
   }
-  if (!ex.hurt) return [replacement]
-  return [{ ...ex, ...(setsLeft === undefined ? {} : { plannedSets: ex.plannedSets! - setsLeft }) }, replacement]
+  // Still standing in for the sets left of the one before it.
+  if (!ex.hurt) return [ex.takesOver ? { ...replacement, takesOver: true } : replacement]
+  // The sets left have been handed over, so none of them can come back.
+  const handOver = (e: SessionExercise): SessionExercise => ({
+    ...e,
+    sets: e.sets.filter((x) => x.done),
+    ...(e.plannedSets === undefined ? {} : { plannedSets: Math.min(e.plannedSets, done) }),
+  })
+  return [{ ...handOver(ex), ...(ex.was ? { was: handOver(ex.was) } : {}) }, replacement]
 }
 
 export const canFinish = (s: Session) => s.exercises.some((e) => e.hurt || e.sets.some((x) => x.done))
