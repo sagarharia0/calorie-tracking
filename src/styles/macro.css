@@ -317,6 +317,16 @@ input[type="number"] {
 .btn.ghost { background: var(--surface-2); color: var(--ink); }
 .btn.accent { background: var(--accent); }
 
+.choice {
+  min-height: 48px; width: 100%; padding: 10px 14px;
+  border: 0; border-radius: 14px;
+  background: var(--surface-3); color: var(--ink);
+  font: inherit; font-size: 14px; font-weight: 600; line-height: 1.35; text-align: left;
+  cursor: pointer;
+}
+.choice[aria-pressed='true'] { background: var(--accent); color: #fff; }
+.choice:disabled { opacity: 0.5; }
+
 .stepper {
   display: flex; align-items: center; gap: 0;
   background: var(--surface-2);

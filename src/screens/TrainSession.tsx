@@ -8,9 +8,11 @@ import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { useAuth } from '../contexts/AuthContext'
 import { useStoredFlag } from '../hooks/useStoredFlag'
+import { useInjuries } from '../hooks/useInjuries'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { saveWorkout } from '../lib/repo/workouts'
+import { statusFor } from '../lib/training/injuries'
 import { EXERCISES, alternativesFor, getExercise } from '../lib/training/plan'
 import { lastSetsFor } from '../lib/training/progress'
 import {
@@ -18,7 +20,7 @@ import {
   type Session, type SessionExercise, type SessionSet,
 } from '../lib/training/session'
 import { cueForSet, getTechnique } from '../lib/training/technique'
-import type { RepsLeft, Workout } from '../types/firestore'
+import type { Injury, RepsLeft, Workout } from '../types/firestore'
 
 const DEFAULT_REST = 90
 
@@ -33,6 +35,7 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
   const navigate = useNavigate()
   const { workouts } = useWorkouts()
   const history = workouts ?? []
+  const injuries = useInjuries().injuries ?? []
   const [session, setSession] = useState(initial)
   const [finished, setFinished] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -155,6 +158,7 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
             <ExerciseCard
               key={`${i}-${ex.exerciseId}`}
               ex={ex}
+              injuries={injuries}
               onChange={(next) => setExercise(i, next)}
               onTick={(setIdx) => onTick(i, setIdx)}
               onPace={() => navigate('/train/session', { state: { pacing: i } })}
@@ -166,7 +170,7 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
               }
               onSwap={(id) =>
                 setSession((s) => ({
-                  ...s, exercises: s.exercises.flatMap((e, j) => (j === i ? swapExercise(e, id, history) : [e])),
+                  ...s, exercises: s.exercises.flatMap((e, j) => (j === i ? swapExercise(e, id, history, injuries) : [e])),
                 }))
               }
               onRemove={() =>
@@ -176,6 +180,7 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
           ))}
           <AddExercise
             history={history}
+            injuries={injuries}
             onAdd={(e) => setSession((s) => ({ ...s, exercises: [...s.exercises, e] }))}
           />
           <button
@@ -232,9 +237,10 @@ function nextSetToPace(ex: SessionExercise): number {
 }
 
 function ExerciseCard({
-  ex, onChange, onTick, onPace, onGuide, onProgress, onSwap, onRemove,
+  ex, injuries, onChange, onTick, onPace, onGuide, onProgress, onSwap, onRemove,
 }: {
   ex: SessionExercise
+  injuries: Injury[]
   onChange: (next: SessionExercise) => void
   onTick: (setIdx: number) => void
   onPace: () => void
@@ -245,7 +251,7 @@ function ExerciseCard({
 }) {
   const info = getExercise(ex.exerciseId)
   const untouched = ex.sets.every((s) => !s.done)
-  const alternatives = alternativesFor(ex.exerciseId)
+  const alternatives = alternativesFor(ex.exerciseId).filter((a) => statusFor(a.id, injuries) !== 'avoid')
   const technique = getTechnique(ex.exerciseId)
   const cue = technique && cueForSet(technique, ex.sets.filter((s) => s.done).length)
 
@@ -376,7 +382,7 @@ function ExerciseCard({
         ))}
       </div>
 
-      {allDone(ex) && !ex.hurt && (
+      {allDone(ex) && !ex.hurt && !ex.paused && (
         <EffortQuestion
           name={ex.name}
           value={ex.repsLeft}
@@ -386,7 +392,7 @@ function ExerciseCard({
 
       {ex.hurt && (
         <div style={{ marginTop: 12, padding: 12, borderRadius: 14, background: 'var(--surface-2)', fontSize: 13, fontWeight: 600, lineHeight: 1.45 }}>
-          Stop here and move on, or swap it. This one won't count against you.
+          Stop here and move on, or swap it. This one won't count against you. If it's still sore later, tap “Something hurts” on the Train tab.
         </div>
       )}
 
@@ -481,7 +487,7 @@ const GRID = {
   alignItems: 'center',
 } as const
 
-function AddExercise({ history, onAdd }: { history: Workout[]; onAdd: (e: SessionExercise) => void }) {
+function AddExercise({ history, injuries, onAdd }: { history: Workout[]; injuries: Injury[]; onAdd: (e: SessionExercise) => void }) {
   const [name, setName] = useState('')
   const past = history.flatMap((w) => (w.kind === 'strength' ? w.exercises.map((e) => e.name) : []))
   const names = [...new Set([...EXERCISES.map((e) => e.name), ...past])].sort()
@@ -492,7 +498,7 @@ function AddExercise({ history, onAdd }: { history: Workout[]; onAdd: (e: Sessio
       onSubmit={(e) => {
         e.preventDefault()
         if (!name.trim()) return
-        onAdd(exerciseByName(name, history))
+        onAdd(exerciseByName(name, history, injuries))
         setName('')
       }}
     >

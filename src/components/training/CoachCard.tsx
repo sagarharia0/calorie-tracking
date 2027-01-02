@@ -4,20 +4,20 @@ import { useCoachNote } from '../../hooks/useCoachNote'
 import { formatPastDate, todayKey } from '../../lib/dateKey'
 import { factsFor, findingsFor } from '../../lib/training/coach'
 import { daysBetween, latestStrength, scoreWorkout } from '../../lib/training/score'
-import type { Workout } from '../../types/firestore'
+import type { Injury, Workout } from '../../types/firestore'
 import { Icon } from '../ui/Icon'
 import { ScoreBreakdown } from './ScoreBreakdown'
 
 const RECENT_DAYS = 7
 
 // How the last workout went, and the one thing most worth doing next.
-export function CoachCard({ uid, workouts }: { uid: string; workouts: Workout[] }) {
+export function CoachCard({ uid, workouts, injuries }: { uid: string; workouts: Workout[]; injuries: Injury[] }) {
   const navigate = useNavigate()
   const today = todayKey()
   const latest = latestStrength(workouts)
   const recent = !!latest && daysBetween(latest.date, today) < RECENT_DAYS
   const score = useMemo(() => (latest && recent ? scoreWorkout(workouts, latest.id) : null), [workouts, latest, recent])
-  const findings = useMemo(() => findingsFor(workouts, today), [workouts, today])
+  const findings = useMemo(() => findingsFor(workouts, today, injuries), [workouts, today, injuries])
   const note = useCoachNote(uid, latest && score ? factsFor(latest.name, score, findings) : null)
   if (!latest) return null
   const top = findings.at(0)
@@ -43,7 +43,7 @@ export function CoachCard({ uid, workouts }: { uid: string; workouts: Workout[] 
       )}
       {!score && recent && (
         <div className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
-          {latest.exercises.some((e) => e.hurt) ? 'You stopped because something hurt. That was the right call.' : latest.easy ? 'Easy day done. No score, just credit for turning up.' : 'Scores start once there are targets or past sessions to compare with.'}
+          {latest.exercises.some((e) => e.hurt) ? 'You stopped because something hurt. That was the right call.' : latest.easy ? 'Easy day done. No score, just credit for turning up.' : latest.exercises.some((e) => e.paused) ? 'Kept light while you recover, so no score.' : 'Scores start once there are targets or past sessions to compare with.'}
         </div>
       )}
       {top && (

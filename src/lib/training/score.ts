@@ -11,7 +11,7 @@ export type Entry = {
   sets: WorkoutSet[] // can be empty if it hurt
   repsLeft?: RepsLeft
   hurt: boolean
-  easy: boolean
+  easy: boolean // an easy day, or kept light for an injury
   afterBreak: boolean // first time back after a break from the gym or from this exercise
 }
 
@@ -40,7 +40,7 @@ export function entriesFor(workouts: Workout[], exerciseId: string): Entry[] {
       sets,
       repsLeft: found.findLast((e) => e.repsLeft)?.repsLeft,
       hurt,
-      easy: !!w.easy,
+      easy: !!w.easy || found.some((e) => e.paused),
       afterBreak: !!before && (gymBreak || daysBetween(before.date, w.date) >= EXERCISE_BREAK_DAYS),
     })
     gymBreak = false
@@ -56,7 +56,7 @@ export function isBackAfterBreak(workouts: Workout[], exerciseId: string, today:
   for (const w of workouts.filter(isStrength)) {
     if (daysBetween(w.date, next) >= GYM_BREAK_DAYS) return true
     next = w.date
-    if (!w.easy && w.exercises.some((e) => e.exerciseId === exerciseId && (e.sets.length > 0 || e.hurt))) {
+    if (!w.easy && w.exercises.some((e) => e.exerciseId === exerciseId && !e.paused && (e.sets.length > 0 || e.hurt))) {
       return daysBetween(w.date, today) >= EXERCISE_BREAK_DAYS
     }
   }
@@ -192,7 +192,7 @@ export function scoreWorkout(workouts: Workout[], workoutId: string): Score | nu
   const workout = workouts[index]
   if (!workout || !isStrength(workout) || workout.easy) return null
   const past = workouts.slice(index)
-  const scored = workout.exercises.filter((e) => !e.hurt && e.sets.length > 0)
+  const scored = workout.exercises.filter((e) => !e.hurt && !e.paused && e.sets.length > 0)
 
   const found: { key: ScorePart['key']; label: string; value: number; why: string }[] = []
   const notes: string[] = []
@@ -218,8 +218,8 @@ export function scoreWorkout(workouts: Workout[], workoutId: string): Score | nu
   }
 
   if (workout.plannedSets) {
-    const hurtSets = sum(workout.exercises.map((e) => (e.hurt ? e.plannedSets ?? 0 : 0)))
-    const planned = workout.plannedSets - hurtSets
+    const unscored = sum(workout.exercises.map((e) => (e.hurt || e.paused ? e.plannedSets ?? 0 : 0)))
+    const planned = workout.plannedSets - unscored
     // Extra sets of one exercise don't make up for skipping another.
     const done = sum(scored.map((e) => Math.min(e.sets.length, e.plannedSets ?? 0)))
     if (planned > 0) {
@@ -245,6 +245,8 @@ export function scoreWorkout(workouts: Workout[], workoutId: string): Score | nu
   }
   const hurt = workout.exercises.filter((e) => e.hurt).length
   if (hurt > 0) notes.push(`${count(hurt, 'exercise')} stopped because it hurt. That was the right call, and isn't scored.`)
+  const paused = workout.exercises.filter((e) => e.paused && !e.hurt).length
+  if (paused > 0) notes.push(`${count(paused, 'exercise')} kept light while you recover, so not scored.`)
   if (found.length < 2) return null
 
   // One good exercise isn't a good workout, so below half the plan the other

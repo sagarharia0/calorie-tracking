@@ -2,16 +2,18 @@ import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
+import { useInjuries } from '../hooks/useInjuries'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { todayKey } from '../lib/dateKey'
 import { consistency, findingsFor, fourWeekProgress } from '../lib/training/coach'
 import { MUSCLES, WEEKLY_SETS_GUIDE, plannedMuscleSets, weeklyMuscleSets } from '../lib/training/muscles'
 import { WEEKLY_GOAL } from '../lib/training/progress'
-import type { Workout } from '../types/firestore'
+import type { Injury, Workout } from '../types/firestore'
 
 export default function TrainCoach() {
   const navigate = useNavigate()
   const { workouts, error } = useWorkouts()
+  const { injuries, error: injuriesError } = useInjuries()
   return (
     <Screen label="Coach">
       <div className="appbar">
@@ -27,8 +29,8 @@ export default function TrainCoach() {
         <div style={{ width: 38 }} />
       </div>
       <div className="scroll" style={{ flex: 1, padding: '8px 18px 24px' }}>
-        {workouts ? (
-          <Coach workouts={workouts} />
+        {workouts && (injuries || injuriesError) ? (
+          <Coach workouts={workouts} injuries={injuries ?? NONE} />
         ) : error ? (
           <div className="card chip-fat" role="alert" style={{ padding: 12, fontWeight: 600 }}>
             Couldn't load your workout history. Try again when you have signal.
@@ -41,14 +43,16 @@ export default function TrainCoach() {
   )
 }
 
-function Coach({ workouts }: { workouts: Workout[] }) {
+const NONE: Injury[] = []
+
+function Coach({ workouts, injuries }: { workouts: Workout[]; injuries: Injury[] }) {
   const today = todayKey()
   const { findings, progress, weeks, actual } = useMemo(() => ({
-    findings: findingsFor(workouts, today),
+    findings: findingsFor(workouts, today, injuries),
     progress: fourWeekProgress(workouts, today),
     weeks: consistency(workouts, today),
     actual: weeklyMuscleSets(workouts, today),
-  }), [workouts, today])
+  }), [workouts, today, injuries])
   const planned = plannedMuscleSets()
 
   return (

@@ -10,14 +10,15 @@ export const WEEKLY_GOAL = { gym: 3, cardio: 1 }
 
 export const isStrength = (w: Workout): w is StrengthWorkout => w.kind === 'strength'
 
-// Easy days don't set the next target, unless there's nothing else to go on.
+// Easy days, and sets kept light for an injury, don't set the next target, unless there's nothing else to go on.
 export function lastSetsFor(workouts: Workout[], exerciseId: string): WorkoutSet[] | null {
   let fromEasyDay: WorkoutSet[] | null = null
   for (const w of workouts) {
     if (!isStrength(w)) continue
-    const sets = w.exercises.filter((e) => e.exerciseId === exerciseId).flatMap((e) => e.sets)
+    const found = w.exercises.filter((e) => e.exerciseId === exerciseId)
+    const sets = found.flatMap((e) => e.sets)
     if (sets.length === 0) continue
-    if (!w.easy) return sets
+    if (!w.easy && !found.some((e) => e.paused)) return sets
     fromEasyDay ??= sets
   }
   return fromEasyDay

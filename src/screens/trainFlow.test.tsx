@@ -12,6 +12,12 @@ const h = vi.hoisted(() => ({
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user }) }))
 vi.mock('../lib/firebase', () => ({}))
 vi.mock('../lib/cloud', () => ({ coachNote: h.coachNote }))
+vi.mock('../lib/repo/injuries', () => ({
+  subscribeToInjuries: (_uid: string, cb: (i: unknown[]) => void) => {
+    cb([])
+    return () => {}
+  },
+}))
 vi.mock('../lib/repo/workouts', () => ({
   newWorkoutId: () => 'w1',
   saveWorkout: h.saveWorkout,

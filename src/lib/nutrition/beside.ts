@@ -22,7 +22,7 @@ export type Week = {
 export type Beside = { title: string; unit: 'kg' | 'reps'; weeks: Week[]; leftOut: number }
 
 // Food and body weight for each week this exercise was done, oldest first. Easy
-// days are skipped, as they were meant to be light.
+// days, and sets kept light for an injury, are skipped, as they were meant to be light.
 export function besideFood({ exerciseId, workouts, days, goals, weights, today }: {
   exerciseId: string
   workouts: Workout[]
@@ -31,7 +31,11 @@ export function besideFood({ exerciseId, workouts, days, goals, weights, today }
   weights: Weight[]
   today: DateKey
 }): Beside | null {
-  const history = exerciseHistory(workouts.filter((w) => w.kind !== 'strength' || !w.easy), exerciseId)
+  const history = exerciseHistory(
+    workouts.filter((w) => w.kind !== 'strength' ||
+      (!w.easy && !w.exercises.some((e) => e.exerciseId === exerciseId && e.paused))),
+    exerciseId,
+  )
   const metric = metricsFor(exerciseId, history).find((m) => m.points.length > 0)
   if (!metric) return null
 
