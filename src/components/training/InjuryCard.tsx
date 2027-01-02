@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { formatPastDate, todayKey } from '../../lib/dateKey'
 import { saveInjury } from '../../lib/repo/injuries'
 import { areaLabel, isActive, isReturning, yourArea } from '../../lib/training/injuries'
+import { adjustSaved } from '../../lib/training/session'
 import type { Injury, Workout } from '../../types/firestore'
 import { InjuryAdvice } from './InjuryAdvice'
 
@@ -11,7 +12,7 @@ export function InjuryCards({ uid, injuries, workouts }: { uid: string; injuries
   const today = todayKey()
   return injuries.map((i) =>
     isActive(i) ? <Active key={i.id} injury={i} />
-      : isReturning(i, workouts, today) ? <Returning key={i.id} uid={uid} injury={i} /> : null)
+      : isReturning(i, workouts, today) ? <Returning key={i.id} uid={uid} injury={i} injuries={injuries} workouts={workouts} /> : null)
 }
 
 function Active({ injury }: { injury: Injury }) {
@@ -40,13 +41,19 @@ function Active({ injury }: { injury: Injury }) {
   )
 }
 
-function Returning({ uid, injury }: { uid: string; injury: Injury }) {
+function Returning({ uid, injury, injuries, workouts }: {
+  uid: string
+  injury: Injury
+  injuries: Injury[]
+  workouts: Workout[]
+}) {
   const [failed, setFailed] = useState(false)
   const name = areaLabel(injury.area)
   const onBack = async () => {
     setFailed(false)
     const again = { ...injury }
     delete again.betterAt
+    adjustSaved(uid, workouts, injuries.map((i) => (i.id === injury.id ? again : i)))
     try {
       await saveInjury(uid, again)
     } catch {

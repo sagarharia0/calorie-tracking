@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   listeners: new Set<(i: unknown[]) => void>(),
   history: [] as unknown[],
   saveInjury: vi.fn<(uid: string, injury: { id: string }) => Promise<void>>(),
+  saveWorkout: vi.fn<(uid: string, id: string, data: object) => Promise<void>>(),
   blocked: false,
 }))
 const publish = (next: unknown[]) => {
@@ -22,7 +23,7 @@ vi.mock('../lib/firebase', () => ({}))
 vi.mock('../lib/cloud', () => ({ coachNote: () => Promise.resolve('') }))
 vi.mock('../lib/repo/workouts', () => ({
   newWorkoutId: () => 'w1',
-  saveWorkout: vi.fn(),
+  saveWorkout: h.saveWorkout,
   deleteWorkout: vi.fn(),
   subscribeToWorkouts: (_uid: string, cb: (w: unknown[]) => void) => {
     cb(h.history)
@@ -58,6 +59,7 @@ beforeEach(() => {
   h.history = []
   h.blocked = false
   h.listeners.clear()
+  h.saveWorkout.mockReset().mockResolvedValue(undefined)
   h.saveInjury.mockReset().mockImplementation(async (_uid, injury) =>
     publish([...(h.injuries as Injury[]).filter((i) => i.id !== injury.id), injury]))
   vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -167,4 +169,60 @@ it('keeps the form after a failed save, and says when it cannot load', async () 
   open('/train')
   expect(screen.getByRole('alert').textContent).toMatch(/isn't adjusted/)
   expect(screen.getByRole('button', { name: 'Start workout' })).toHaveProperty('disabled', false)
+})
+
+it('takes exercises out of a workout under way when it hurts again, and puts them back after a mistake', async () => {
+  const old = Timestamp.fromMillis(Date.now() - 5 * 86_400_000)
+  h.injuries = [{ ...knee, betterAt: Timestamp.fromMillis(Date.now() - 86_400_000) }]
+  h.history = [{
+    id: 'w0', kind: 'strength', name: 'Gym', date: '2026-01-01', startedAt: old, finishedAt: old, planDay: 'A',
+    exercises: [{ exerciseId: 'squat', name: 'Squat', sets: [{ kg: 100, reps: 8 }] }],
+  }]
+  open('/train')
+  await click('Start workout')
+  expect(screen.getByRole('region', { name: 'Barbell squat' })).toBeTruthy()
+  await click('Back to Train')
+  await click('Knee hurts again')
+  await click('Continue workout')
+  expect(screen.queryByRole('region', { name: 'Barbell squat' })).toBeNull()
+
+  await click('Back to Train')
+  await click('Update knee')
+  await click('Added by mistake')
+  await click('Continue workout')
+  expect(screen.getByRole('region', { name: 'Barbell squat' })).toBeTruthy()
+})
+
+it('has changed the workout even if the app closes while saving', async () => {
+  open('/train')
+  await click('Day B')
+  await click('Start workout')
+  await click('Back to Train')
+  await click('Something hurts')
+  await click('Knee')
+  await click(/^Bad/)
+  h.saveInjury.mockImplementation(() => new Promise(() => {}))
+  await click('Adjust my plan')
+  cleanup()
+  open('/train/session')
+  expect(screen.queryByRole('region', { name: 'Barbell squat' })).toBeNull()
+})
+
+it('stops a workout under way for a worrying chest pain, but saves what was done', async () => {
+  open('/train')
+  await click('Start workout')
+  fireEvent.change(screen.getByLabelText('Lat pulldown set 1 weight in kg'), { target: { value: '50' } })
+  await click('Lat pulldown set 1 done')
+  await click('Back to Train')
+  await click('Something hurts')
+  await click('Chest')
+  await click('Yes, at least one')
+  await click('Adjust my plan')
+  await click('Save or discard workout')
+  expect(screen.getByText(/Call 999/)).toBeTruthy()
+  expect(screen.queryByRole('region', { name: 'Lat pulldown' })).toBeNull()
+  await click('Save what I did')
+  expect(h.saveWorkout).toHaveBeenCalledWith('u1', 'w1', expect.objectContaining({
+    exercises: [expect.objectContaining({ exerciseId: 'lat-pulldown', sets: [{ kg: 50, reps: 8 }] })],
+  }))
 })

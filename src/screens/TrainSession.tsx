@@ -12,7 +12,8 @@ import { useInjuries } from '../hooks/useInjuries'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { saveWorkout } from '../lib/repo/workouts'
-import { statusFor } from '../lib/training/injuries'
+import { InjuryAdvice } from '../components/training/InjuryAdvice'
+import { mustRest, statusFor } from '../lib/training/injuries'
 import { EXERCISES, alternativesFor, getExercise } from '../lib/training/plan'
 import { lastSetsFor } from '../lib/training/progress'
 import {
@@ -36,6 +37,7 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
   const { workouts } = useWorkouts()
   const history = workouts ?? []
   const injuries = useInjuries().injuries ?? []
+  const rest = mustRest(injuries)
   const [session, setSession] = useState(initial)
   const [finished, setFinished] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -91,7 +93,7 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
 
   const onFinish = async () => {
     const left = all.length - doneCount
-    if (left > 0 && !window.confirm(`${left} unticked ${left === 1 ? "set won't" : "sets won't"} be saved. Finish?`)) return
+    if (left > 0 && !rest && !window.confirm(`${left} unticked ${left === 1 ? "set won't" : "sets won't"} be saved. Finish?`)) return
     setSaving(true)
     setErr(null)
     try {
@@ -101,6 +103,36 @@ function ActiveSession({ uid, initial }: { uid: string; initial: Session }) {
       setErr("Couldn't save your workout. It's still here, so try again.")
       setSaving(false)
     }
+  }
+
+  // Worrying chest pain: save what was done, but no more sets.
+  if (rest) {
+    return (
+      <Screen label="Workout">
+        <div className="appbar">
+          <div style={{ fontSize: 18, fontWeight: 800 }}>Stop here</div>
+        </div>
+        <div className="scroll col gap-14" style={{ flex: 1, padding: '8px 18px 24px' }}>
+          {injuries.filter((i) => mustRest([i])).map((i) => <InjuryAdvice key={i.id} injury={i} />)}
+          {err && <div role="alert" style={{ color: 'var(--danger)', fontWeight: 600 }}>{err}</div>}
+          {canFinish(session) && (
+            <button className="btn accent" disabled={saving} style={{ height: 52 }} onClick={onFinish}>
+              {saving ? 'Saving…' : 'Save what I did'}
+            </button>
+          )}
+          <button
+            className="btn ghost"
+            style={{ height: 52, color: 'var(--danger)' }}
+            onClick={() => {
+              if (window.confirm('Discard this workout? Nothing will be saved.')) leave()
+            }}
+          >
+            Discard workout
+          </button>
+          <button className="btn ghost" style={{ height: 52 }} onClick={() => navigate('/train')}>Back to Train</button>
+        </div>
+      </Screen>
+    )
   }
 
   return (

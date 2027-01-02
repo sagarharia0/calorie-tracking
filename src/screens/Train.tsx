@@ -11,7 +11,7 @@ import { useInjuries } from '../hooks/useInjuries'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { formatPastDate, todayKey } from '../lib/dateKey'
 import { deleteWorkout, newWorkoutId } from '../lib/repo/workouts'
-import { adjustDay, easingFor, isActive } from '../lib/training/injuries'
+import { adjustDay, easingFor, isActive, mustRest } from '../lib/training/injuries'
 import { PLAN, estimateMinutes, getExercise } from '../lib/training/plan'
 import { WEEKLY_GOAL, nextPlanDay, weekProgress } from '../lib/training/progress'
 import { scoreWorkout } from '../lib/training/score'
@@ -76,7 +76,7 @@ export default function Train() {
             <div className="section-title" style={{ marginBottom: 6 }}>In progress</div>
             <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 14 }}>{inProgress.name}</div>
             <button className="btn accent" onClick={() => navigate('/train/session')}>
-              Continue workout
+              {mustRest(injuries) ? 'Save or discard workout' : 'Continue workout'}
             </button>
           </div>
         ) : (

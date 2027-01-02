@@ -301,6 +301,13 @@ describe('targets', () => {
     expect(target('leg-press', history(before, light(4, 80)), better, 5)).toMatchObject({ kg: 70 })
   })
 
+  it('holds steady for a stand-in only ever done while hurt', () => {
+    const shoulder = [hurts('shoulder')]
+    const press = (n: number, kg: number) => day(n, [did('chest-press-machine', sets(kg, 8, 8, 8), { paused: true })])
+    expect(target('chest-press-machine', history(press(0, 50)), shoulder, 2)).toMatchObject({ kg: 50, paused: true })
+    expect(target('chest-press-machine', history(press(0, 50), press(2, 50)), shoulder, 4)).toMatchObject({ kg: 50 })
+  })
+
   it('takes reps off when there is no weight to take off', () => {
     const h = history(day(0, [did('calf-raise', sets(0, 12, 12, 12))]))
     expect(target('calf-raise', h, [hurts('lower-back')], 2)).toMatchObject({ kg: 0, reps: [8, 8, 8], paused: true })
@@ -335,6 +342,27 @@ describe('sessions and scores', () => {
     expect(scoreWorkout([{ ...toWorkout(s, new Date()), id: 'w' }], 'w')?.total).toBe(100)
   })
 
+  it('puts a workout back when the injury is removed, keeping sets done since', () => {
+    const wrist = [hurts('wrist', { severity: 'bad' })]
+    for (const d of PLAN) for (const start of [newSession('w', d, []), newSession('w', d, [], wrist)]) {
+      const plain = { ...newSession('w', d, []), startedAt: start.startedAt }
+      const hurt = adjustSession(start, [], wrist)
+      expect(adjustSession(hurt, [], wrist)).toEqual(hurt) // safe to run twice
+      // Through storage, as the app does.
+      expect(adjustSession(JSON.parse(JSON.stringify(hurt)), [], [])).toEqual(plain)
+    }
+    const s = newSession('w', PLAN[1], [])
+    s.exercises[0].sets[0] = { kg: '60', reps: '6', done: true }
+    const hurt = adjustSession(s, [], [hurts('knee', { severity: 'bad' })])
+    hurt.exercises[1].sets[0].done = true // Romanian deadlift
+    const back = adjustSession(hurt, [], [])
+    expect(back.exercises.map((e) => e.exerciseId)).toEqual(PLAN[1].exercises.map((e) => e.id))
+    expect(back.exercises.slice(0, 2).map((e) => e.sets[0].done)).toEqual([true, true])
+    expect(back.exercises[0]).toMatchObject({ plannedSets: 5 })
+    expect(back.exercises[0].paused).toBeFalsy()
+    expect(back.plannedSets).toBe(s.plannedSets)
+  })
+
   it('changes what is left of a workout in progress, and keeps what was done', () => {
     const s = newSession('w', PLAN[1], [])
     s.exercises[0].sets[0] = { kg: '60', reps: '6', done: true } // squat
@@ -343,7 +371,6 @@ describe('sessions and scores', () => {
       ['squat', 'romanian-deadlift', 'hammer-curl', 'overhead-triceps', 'calf-raise'])
     expect(after.exercises[0]).toMatchObject({ paused: true, sets: s.exercises[0].sets })
     expect(after.plannedSets).toBe(s.plannedSets! - 5 - 2) // squat and leg curl
-    expect(adjustSession(after, [], [])).toEqual(after)
   })
 })
 

@@ -3,7 +3,7 @@ import { coachedTarget } from './coach'
 import { easingFor, usualEntry, yourArea, type Easing } from './injuries'
 import type { Exercise } from './plan'
 import type { Target } from './progress'
-import { topSets } from './score'
+import { entriesFor, topSets } from './score'
 
 const NOTES: Record<Easing['kind'], (area: string) => string> = {
   avoid: (area) => `Best left out while ${area} recovers.`,
@@ -21,10 +21,14 @@ export function targetFor(
   const easing = easingFor(ex.id, injuries, workouts, today)
   if (!easing) return { ...target, paused: false }
 
-  const { factor, paused } = easing
-  // From the last proper weight and not the last lighter one, so it can't keep shrinking.
+  const { paused } = easing
+  // From the last proper weight and not the last lighter one, so it can't keep
+  // shrinking. If it's only ever been done lighter, that weight is light enough.
   const usual = usualEntry(workouts, ex.id)
-  const from = usual ? topSets(ex.id, usual.sets).load : target.kg
+  const light = usual ? undefined : entriesFor(workouts, ex.id).findLast((e) => e.sets.length > 0 && !e.hurt)
+  const last = usual ?? light
+  const from = last ? topSets(ex.id, last.sets).load : target.kg
+  const factor = light && easing.kind !== 'avoid' ? 1 : easing.factor
   const eased = from === null || easing.kind === 'avoid'
     ? 0
     : factor === 1 ? from : Math.round(Math.floor((from * factor) / ex.stepKg + 1e-9) * ex.stepKg * 100) / 100

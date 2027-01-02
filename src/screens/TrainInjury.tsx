@@ -10,7 +10,7 @@ import { useWorkouts } from '../hooks/useWorkouts'
 import { todayKey } from '../lib/dateKey'
 import { deleteInjury, newInjuryId, saveInjury } from '../lib/repo/injuries'
 import { AREAS, MOVEMENTS, WARNING_SIGNS, areaLabel, movementsFor } from '../lib/training/injuries'
-import { adjustSession, loadSession, saveSession } from '../lib/training/session'
+import { adjustSaved } from '../lib/training/session'
 import type { BodyArea, Injury, InjuryArea } from '../types/firestore'
 
 export default function TrainInjury() {
@@ -42,7 +42,12 @@ export default function TrainInjury() {
       </div>
       <div className="scroll" style={{ flex: 1, padding: '8px 18px 24px' }}>
         {!id || opened ? (
-          <InjuryForm uid={user.uid} existing={opened} others={(injuries ?? []).filter((i) => i.id !== id)} />
+          <InjuryForm
+            uid={user.uid}
+            existing={opened}
+            others={(injuries ?? []).filter((i) => i.id !== id)}
+            ready={injuries !== null || error}
+          />
         ) : error ? (
           <div className="card chip-fat" role="alert" style={{ padding: 12, fontWeight: 600 }}>
             Couldn't load this. Try again when you have signal.
@@ -55,7 +60,12 @@ export default function TrainInjury() {
   )
 }
 
-function InjuryForm({ uid, existing, others }: { uid: string; existing: Injury | null; others: Injury[] }) {
+function InjuryForm({ uid, existing, others, ready }: {
+  uid: string
+  existing: Injury | null
+  others: Injury[]
+  ready: boolean // the others are known
+}) {
   const navigate = useNavigate()
   const { workouts } = useWorkouts()
   const [area, setArea] = useState<BodyArea | null>(existing?.area ?? null)
@@ -74,13 +84,14 @@ function InjuryForm({ uid, existing, others }: { uid: string; existing: Injury |
   // Warning signs are never mild.
   const level = warning ? 'bad' : severity
 
-  const run = async (write: () => Promise<void>, then?: () => void) => {
+  // Any workout in progress is changed first, in case the app is closed while saving.
+  const run = async (injuries: Injury[], write: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
     setFailed(false)
+    adjustSaved(uid, workouts ?? [], injuries)
     try {
       await write()
-      then?.()
       navigate('/train', { replace: true })
     } catch {
       setFailed(true)
@@ -91,10 +102,7 @@ function InjuryForm({ uid, existing, others }: { uid: string; existing: Injury |
   const onSave = () => {
     if (!area || !level) return
     const injury: Injury = { id, area, severity: level, movements, startedOn, ...(warning ? { warning } : {}) }
-    run(() => saveInjury(uid, injury), () => {
-      const session = loadSession(uid)
-      if (session) saveSession(uid, adjustSession(session, workouts ?? [], [...others, injury]))
-    })
+    run([...others.filter((i) => i.id !== id), injury], () => saveInjury(uid, injury))
   }
 
   return (
@@ -104,7 +112,10 @@ function InjuryForm({ uid, existing, others }: { uid: string; existing: Injury |
           className="btn accent"
           disabled={busy}
           style={{ height: 52, cursor: 'pointer' }}
-          onClick={() => run(() => saveInjury(uid, { ...existing, betterAt: Timestamp.now() }))}
+          onClick={() => {
+            const better = { ...existing, betterAt: Timestamp.now() }
+            run([...others, better], () => saveInjury(uid, better))
+          }}
         >
           It's better
         </button>
@@ -162,8 +173,8 @@ function InjuryForm({ uid, existing, others }: { uid: string; existing: Injury |
           {failed && <div role="alert" style={{ color: 'var(--danger)', fontWeight: 600 }}>That didn't work. Try again.</div>}
           <button
             className={existing ? 'btn' : 'btn accent'}
-            disabled={!level || busy}
-            style={{ height: 52, cursor: 'pointer', opacity: level && !busy ? 1 : 0.5 }}
+            disabled={!level || busy || !ready}
+            style={{ height: 52, cursor: 'pointer', opacity: level && !busy && ready ? 1 : 0.5 }}
             onClick={onSave}
           >
             {busy ? 'Saving…' : existing ? 'Save changes' : 'Adjust my plan'}
@@ -181,7 +192,7 @@ function InjuryForm({ uid, existing, others }: { uid: string; existing: Injury |
           style={{ color: 'var(--danger)', cursor: 'pointer' }}
           onClick={() => {
             if (window.confirm('Remove this? Your plan goes straight back to normal, with no lighter sessions first.')) {
-              run(() => deleteInjury(uid, existing.id))
+              run(others, () => deleteInjury(uid, existing.id))
             }
           }}
         >

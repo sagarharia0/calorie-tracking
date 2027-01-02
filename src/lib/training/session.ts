@@ -2,7 +2,7 @@ import type { Injury, PlanDayId, RepsLeft, StrengthWorkout, Workout, WorkoutExer
 import { Timestamp } from 'firebase/firestore'
 import { dateKey, todayKey } from '../dateKey'
 import { EXERCISES, getExercise, type PlanDay } from './plan'
-import { adjustDay, replacementFor, statusFor } from './injuries'
+import { easingFor, isActive, replacementFor, statusFor } from './injuries'
 import { targetFor } from './injuryTarget'
 import { lastSetsFor } from './progress'
 import { entriesFor, skipEasyDays } from './score'
@@ -19,6 +19,7 @@ export type SessionExercise = {
   repsLeft?: RepsLeft
   hurt?: boolean
   paused?: boolean // light because of an injury
+  was?: SessionExercise // before it was changed for an injury
 }
 export type Session = {
   id: string // the workout's id, fixed at start so retrying a save can't duplicate it
@@ -29,6 +30,7 @@ export type Session = {
   plannedSets?: number // the whole plan day
   easy?: boolean
   exercises: SessionExercise[]
+  left?: { at: number; exercise: SessionExercise }[] // out for an injury, and where they go back
 }
 
 const key = (uid: string) => `macro:session:${uid}`
@@ -83,38 +85,72 @@ const planned = (ex: SessionExercise, sets: number): SessionExercise => (ex.paus
 const sumPlanned = (exercises: SessionExercise[]) => exercises.reduce((sum, e) => sum + (e.plannedSets ?? 0), 0)
 
 export function newSession(id: string, day: PlanDay | null, history: Workout[], injuries: Injury[] = []): Session {
-  const exercises = day
-    ? adjustDay(day, injuries).exercises.map((e) => planned(buildExercise(e.id, e.sets, history, injuries), e.sets))
-    : []
-  return {
+  // Built as planned, then adjusted, so the original can be put back.
+  const better = injuries.filter((i) => !isActive(i))
+  const exercises = (day?.exercises ?? []).map((e) => planned(buildExercise(e.id, e.sets, history, better), e.sets))
+  return adjustSession({
     id,
     name: day ? day.name : 'Own workout',
     ...(day ? { planDay: day.id, plannedSets: sumPlanned(exercises) } : {}),
     startedAt: Date.now(),
     exercises,
+  }, history, injuries)
+}
+
+const isStarted = (e: SessionExercise) => !!e.hurt || e.sets.some((x) => x.done)
+
+// As it was before any injury. Whatever has been started stays.
+function restoreExercises(s: Session): SessionExercise[] {
+  const exercises = s.exercises.map(({ was, ...now }) => {
+    if (!was) return now
+    return isStarted(now) || isStarted(was)
+      ? { ...now, note: was.note, paused: was.paused, plannedSets: was.plannedSets }
+      : was
+  })
+  for (const { at, exercise } of s.left ?? []) exercises.splice(at, 0, exercise)
+  return exercises
+}
+
+// Fits a workout to what hurts now. Starts from the original each time, so it
+// can be run again whenever an injury is added, changed or removed.
+export function adjustSession(s: Session, history: Workout[], injuries: Injury[]): Session {
+  const original = restoreExercises(s)
+  const taken = new Set(original.map((e) => e.exerciseId))
+  const left: NonNullable<Session['left']> = []
+  const exercises = original.flatMap((e, at): SessionExercise[] => {
+    const build = (id: string) => buildExercise(id, e.sets.length, history, injuries)
+    const status = statusFor(e.exerciseId, injuries)
+    const paused = !!easingFor(e.exerciseId, injuries, history, todayKey())?.paused
+    if (isStarted(e)) {
+      if (status !== 'fine') return [{ ...e, note: build(e.exerciseId).note, paused: true, plannedSets: undefined, was: e }]
+      return [e.paused && !paused ? { ...e, paused: undefined } : e]
+    }
+    if (status === 'avoid') {
+      const id = replacementFor(e.exerciseId, injuries, taken)
+      if (!id) {
+        left.push({ at, exercise: e })
+        return []
+      }
+      taken.add(id)
+      const next = build(id)
+      return [{ ...(e.plannedSets === undefined ? next : planned(next, e.plannedSets)), was: e }]
+    }
+    if (status === 'ease' || (paused && !e.paused)) return [{ ...build(e.exerciseId), was: e }]
+    return [e.paused && !paused ? build(e.exerciseId) : e]
+  })
+  const change = sumPlanned(exercises) - sumPlanned(s.exercises)
+  return {
+    ...s,
+    exercises,
+    left: left.length > 0 ? left : undefined,
+    ...(s.plannedSets === undefined ? {} : { plannedSets: Math.max(0, s.plannedSets + change) }),
   }
 }
 
-// Something started hurting part-way through. What's been started stays, as a
-// record. The rest is changed the way a new session would be.
-export function adjustSession(s: Session, history: Workout[], injuries: Injury[]): Session {
-  const taken = new Set(s.exercises.map((e) => e.exerciseId))
-  const exercises = s.exercises.flatMap((e): SessionExercise[] => {
-    const status = statusFor(e.exerciseId, injuries)
-    if (status === 'fine') return [e]
-    if (e.hurt || e.sets.some((x) => x.done)) {
-      const { note } = buildExercise(e.exerciseId, 1, history, injuries)
-      return [{ ...e, note, paused: true, plannedSets: undefined }]
-    }
-    if (status === 'ease') return [e.paused ? e : buildExercise(e.exerciseId, e.sets.length, history, injuries)]
-    const id = replacementFor(e.exerciseId, injuries, taken)
-    if (!id) return []
-    taken.add(id)
-    const next = buildExercise(id, e.sets.length, history, injuries)
-    return [e.plannedSets === undefined ? next : planned(next, e.plannedSets)]
-  })
-  const dropped = sumPlanned(s.exercises) - sumPlanned(exercises)
-  return { ...s, exercises, ...(s.plannedSets ? { plannedSets: Math.max(0, s.plannedSets - dropped) } : {}) }
+// For the workout in progress, if there is one.
+export function adjustSaved(uid: string, history: Workout[], injuries: Injury[]) {
+  const session = loadSession(uid)
+  if (session) saveSession(uid, adjustSession(session, history, injuries))
 }
 
 export const formatSet = ({ kg, reps }: WorkoutSet) => (kg > 0 ? `${kg} kg × ${reps}` : `${reps} reps`)
