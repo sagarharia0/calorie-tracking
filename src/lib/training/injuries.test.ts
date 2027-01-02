@@ -354,9 +354,16 @@ describe('targets', () => {
           }
       }
       go(history(before), 2, '')
+      go(history({ ...before, easy: true }), 2, 'only an easy day')
       expect(wrong.slice(0, 10)).toEqual([])
       expect(checked).toBeGreaterThan(500)
     })
+
+  it('makes an exercise lighter even if it was only ever done on an easy day', () => {
+    const h = history({ ...before, easy: true })
+    expect(target('leg-press', h, [hurts('knee')], 2)).toMatchObject({ kg: 80, paused: true })
+    expect(target('leg-press', h, [hurts('knee', { betterAt: at(1) })], 2)).toMatchObject({ kg: 70, paused: true })
+  })
 
   it('goes by the light sets when it was reported part-way through', () => {
     const partWay = (id: string, s: WorkoutSet[], hurt: boolean) =>

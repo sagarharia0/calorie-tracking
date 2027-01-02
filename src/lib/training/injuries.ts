@@ -171,12 +171,12 @@ export type Easing = {
 }
 
 // The last proper sets, which is what "usual weight" means while easing. If
-// there are none, sets done just before it started hurting will do, or the ones
-// that hurt.
+// there are none, an easy day will do, or sets done just before it started
+// hurting, or the ones that hurt.
 export function usualEntry(workouts: Workout[], exerciseId: string) {
   const entries = entriesFor(workouts, exerciseId).filter((e) => e.sets.length > 0)
-  const proper = entries.filter((e) => !e.easy || (e.pausedPartWay && !e.easyDay))
-  return entries.findLast((e) => !e.easy && !e.hurt) ?? proper.findLast((e) => !e.hurt) ?? proper.at(-1)
+  const full = entries.filter((e) => !e.paused || e.pausedPartWay)
+  return entries.findLast((e) => !e.easy && !e.hurt) ?? full.findLast((e) => !e.hurt) ?? full.at(-1)
 }
 
 // How many sessions of this exercise have gone well since it got better. Null
