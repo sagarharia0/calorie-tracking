@@ -359,6 +359,25 @@ describe('targets', () => {
       expect(checked).toBeGreaterThan(500)
     })
 
+  it('never suggests more than it would with no injury', () => {
+    // Done long ago, when stronger, and now guessed from a similar exercise.
+    const press = (n: number, machine: number | null, dumbbell: number) => day(n, [
+      ...(machine ? [did('chest-press-machine', sets(machine, 10, 10, 10))] : []),
+      did('incline-db-press', sets(dumbbell, 10, 10, 10)),
+    ])
+    const old = history(press(0, 80, 30), press(197, null, 16), press(200, null, 16))
+    const normal = target('chest-press-machine', old, [], 202).kg!
+    expect(normal).toBeLessThan(60)
+    expect(target('chest-press-machine', old, [hurts('shoulder')], 202).kg).toBeLessThanOrEqual(normal)
+
+    // Too heavy to reach the lowest reps, so it comes down.
+    const heavy = history(day(0, [did('chest-press-machine', sets(50, 5, 4, 4), { paused: true })]))
+    expect(target('chest-press-machine', heavy, [hurts('shoulder')], 2)).toMatchObject({ kg: 45 })
+    const few = day(0, [did('leg-press', sets(100, 7, 6, 6))])
+    const better = [hurts('knee', { betterAt: at(1) })]
+    expect(target('leg-press', history(few, light(2, 70), light(4, 80)), better, 6)).toMatchObject({ kg: 90, paused: false })
+  })
+
   it('makes an exercise lighter even if it was only ever done on an easy day', () => {
     const h = history({ ...before, easy: true })
     expect(target('leg-press', h, [hurts('knee')], 2)).toMatchObject({ kg: 80, paused: true })
