@@ -231,18 +231,18 @@ const PERSISTENT_DAYS = 14
 
 export function adviceFor(injury: InjuryArea & { startedOn: DateKey }, today: DateKey): string[] {
   const { area, warning } = injury
-  return [
-    ...(warning
-      ? [
-          'Stop training it, and see a professional before you train it again.',
-          "Call 111 if it's very painful, swelling up or not improving. Go to A&E if it's numb or tingling, looks out of shape, you heard a crack, or you can't put weight on it.",
-        ]
-      : []),
+  return [ // emergencies first
     ...(area === 'chest'
       ? ["Chest pain isn't always a strain. Call 999 if it's sudden and won't go away, spreads to your arm, neck, jaw, stomach or back, or comes with sweating, sickness or shortness of breath."]
       : []),
     ...(area === 'lower-back' || area === 'upper-back'
       ? ['Call 999 or go to A&E if both legs are numb, weak or tingling, you lose feeling around your genitals or bottom, your bladder or bowels change, or you have chest pain too.']
+      : []),
+    ...(warning
+      ? [
+          'Stop training it, and see a professional before you train it again.',
+          "Call 111 if it's very painful, swelling up or not improving. Go to A&E if it's numb or tingling, looks out of shape, you heard a crack, or you can't put weight on it.",
+        ]
       : []),
     ...(!warning && daysBetween(injury.startedOn, today) >= PERSISTENT_DAYS
       ? ["It's been 2 weeks or more. See a GP or physio if it isn't getting better."]

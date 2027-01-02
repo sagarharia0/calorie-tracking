@@ -400,6 +400,7 @@ describe('getting help', () => {
     expect(adviceFor(hurts('knee'), addDays(START, 14)).join()).toMatch(/GP or physio/)
     expect(adviceFor(hurts('knee', { warning: true }), START).join()).toMatch(/see a professional.*111.*A&E/)
     expect(adviceFor(hurts('chest'), START).join()).toMatch(/999/)
+    expect(adviceFor(hurts('chest', { warning: true }), START)[0]).toMatch(/999/) // first
     expect(adviceFor(hurts('lower-back'), START).join()).toMatch(/999/)
   })
   it('rules out training with a worrying chest pain', () => {
