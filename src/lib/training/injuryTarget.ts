@@ -44,7 +44,8 @@ export function targetFor(
   const hurtAtOnce = entries.length - 1 - entries.findLastIndex((e) => !e.hurt || e.sets.length > 0)
   const before = entries.at(-1 - hurtAtOnce)
   // While it's sore, no heavier than last time. After pain, lighter than that.
-  if (easing.kind === 'injured' && before?.easy) limits.push(topSets(ex.id, before.sets).load)
+  const capped = easing.kind === 'injured' || hurtAtOnce > 0
+  if (capped && before?.easy) limits.push(topSets(ex.id, before.sets).load)
   // If it hurt before a set was done, the weight wasn't saved. It was the one
   // suggested, so go a step below that for each time. The target already has.
   const lowest = Math.round((Math.min(...limits) - hurtAtOnce * ex.stepKg) * 100) / 100
@@ -55,7 +56,7 @@ export function targetFor(
     reps = Math.ceil(reps * (easing.factor || AVOIDED_REPS))
     const managed = before && Math.max(...before.sets.map((x) => x.reps))
     if (managed && before.hurt) reps = Math.min(reps, managed * AFTER_PAIN)
-    else if (managed && before.easy && easing.kind === 'injured') reps = Math.min(reps, managed)
+    else if (managed && before.easy && capped) reps = Math.min(reps, managed)
     reps = Math.max(1, Math.floor(reps * AFTER_PAIN ** hurtAtOnce))
   }
   return {

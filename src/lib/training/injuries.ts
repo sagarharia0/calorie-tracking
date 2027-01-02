@@ -189,10 +189,10 @@ export function returnStep(injury: Injury, exerciseId: string, workouts: Workout
   if (!usualEntry(split(false), exerciseId)) return null // nothing to come back to
   let step = 0
   for (const w of split(true).toReversed()) {
-    if (w.kind !== 'strength' || w.easy) continue
+    if (w.kind !== 'strength') continue
     const found = w.exercises.filter((e) => e.exerciseId === exerciseId)
-    if (found.some((e) => e.hurt)) step = 0
-    else if (found.some((e) => e.sets.length > 0)) step++
+    if (found.some((e) => e.hurt)) step = 0 // even on an easy day
+    else if (!w.easy && found.some((e) => e.sets.length > 0)) step++
     if (step === RETURN_FACTORS.length) return null
   }
   return step

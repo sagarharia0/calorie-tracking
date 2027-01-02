@@ -324,6 +324,14 @@ describe('targets', () => {
     const atOnce = day(4, [did('leg-press', [], { hurt: true, paused: true })])
     expect(target('leg-press', history(before, light(2, 50)), [hurts('knee')], 4)).toMatchObject({ kg: 50 })
     expect(target('leg-press', history(before, light(2, 50), atOnce), [hurts('knee')], 6)).toMatchObject({ kg: 40 })
+    expect(target('leg-press', history(before, light(2, 50), atOnce), [hurts('knee', { betterAt: at(5) })], 6)).toMatchObject({ kg: 40 })
+  })
+
+  it('starts coming back again after pain on an easy day, which is no step forward itself', () => {
+    const better = [hurts('knee', { betterAt: at(3) })]
+    const easy = (hurt: boolean) => day(6, [did('leg-press', sets(80, 10), { paused: true, ...(hurt ? { hurt } : {}) })], { easy: true })
+    expect(target('leg-press', history(before, light(4, 70), easy(true), light(8, 70)), better, 10)).toMatchObject({ kg: 80, paused: true })
+    expect(target('leg-press', history(before, light(4, 70), easy(false)), better, 8)).toMatchObject({ kg: 80, paused: true })
   })
 
   it('takes one step off each time, after a session that hurt part-way', () => {
