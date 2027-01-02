@@ -22,22 +22,31 @@ export function targetFor(
   if (!easing) return { ...target, paused: false }
 
   const { paused } = easing
+  const avoid = easing.kind === 'avoid'
+  const entries = entriesFor(workouts, ex.id)
+  const latest = entries.at(-1)
   // From the last proper weight and not the last lighter one, so it can't keep
   // shrinking. If it's only ever been done lighter, that weight is light enough.
   const usual = usualEntry(workouts, ex.id)
-  const light = usual ? undefined : entriesFor(workouts, ex.id).findLast((e) => e.sets.length > 0 && !e.hurt)
+  const light = usual ? undefined : entries.findLast((e) => e.sets.length > 0 && !e.hurt)
   const last = usual ?? light
   const from = last ? topSets(ex.id, last.sets).load : target.kg
-  const factor = light && easing.kind !== 'avoid' ? 1 : easing.factor
-  const eased = from === null || easing.kind === 'avoid'
-    ? 0
-    : factor === 1 ? from : Math.round(Math.floor((from * factor) / ex.stepKg + 1e-9) * ex.stepKg * 100) / 100
+  const factor = light && !avoid ? 1 : easing.factor
+  const limits = [
+    from === null || avoid
+      ? 0
+      : factor === 1 ? from : Math.round(Math.floor((from * factor) / ex.stepKg + 1e-9) * ex.stepKg * 100) / 100,
+  ]
+  // While it's sore, no heavier than last time. After pain, lighter than that.
+  if (easing.kind === 'injured' && latest?.easy && latest.sets.length > 0) limits.push(topSets(ex.id, latest.sets).load)
+  if (latest?.hurt) limits.push(target.kg ?? 0)
+  const eased = Math.min(...limits)
   // With no weight to take off, do fewer reps instead.
   const reps = ex.bodyweight ? Math.ceil(ex.reps[0] * (factor || AVOIDED_REPS)) : ex.reps[0]
   return {
     kg: eased > 0 ? eased : ex.bodyweight ? 0 : null,
     reps: Array.from({ length: setCount }, () => reps),
-    note: paused ? NOTES[easing.kind](yourArea(easing.area)) : 'Back to your usual weight. Start with the lower reps.',
+    note: latest?.hurt && !avoid ? target.note : paused ? NOTES[easing.kind](yourArea(easing.area)) : 'Back to your usual weight. Start with the lower reps.',
     paused,
   }
 }

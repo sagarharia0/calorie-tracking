@@ -99,13 +99,30 @@ export function newSession(id: string, day: PlanDay | null, history: Workout[], 
 
 const isStarted = (e: SessionExercise) => !!e.hurt || e.sets.some((x) => x.done)
 
-// As it was before any injury. Whatever has been started stays.
+// Ticked sets stay. The rest get lighter, and never heavier.
+const lighten = (sets: SessionSet[], to: SessionSet): SessionSet[] =>
+  sets.map((x) => (x.done ? x : {
+    ...to,
+    kg: to.kg !== '' && x.kg !== '' && Number(x.kg) < Number(to.kg) ? x.kg : to.kg,
+  }))
+
+// The ticked sets, then as many of the original ones as are still to do.
+function restoreSets(now: SessionSet[], was: SessionSet[]): SessionSet[] {
+  const done = now.filter((x) => x.done)
+  const toDo = Math.max(0, was.length - done.length)
+  const pool = [...was.filter((x) => x.done), ...was.filter((x) => !x.done)].map((x) => ({ ...x, done: false }))
+  return [...done, ...pool.slice(pool.length - toDo)]
+}
+
+// As it was before any injury, except that sets already done stay, and an
+// exercise only started once it was light still doesn't count.
 function restoreExercises(s: Session): SessionExercise[] {
   const exercises = s.exercises.map(({ was, ...now }) => {
     if (!was) return now
-    return isStarted(now) || isStarted(was)
-      ? { ...now, note: was.note, paused: was.paused, plannedSets: was.plannedSets }
-      : was
+    if (isStarted(was)) {
+      return { ...now, sets: restoreSets(now.sets, was.sets), note: was.note, paused: was.paused, plannedSets: was.plannedSets }
+    }
+    return isStarted(now) ? now : was
   })
   for (const { at, exercise } of s.left ?? []) exercises.splice(at, 0, exercise)
   return exercises
@@ -118,12 +135,14 @@ export function adjustSession(s: Session, history: Workout[], injuries: Injury[]
   const taken = new Set(original.map((e) => e.exerciseId))
   const left: NonNullable<Session['left']> = []
   const exercises = original.flatMap((e, at): SessionExercise[] => {
-    const build = (id: string) => buildExercise(id, e.sets.length, history, injuries)
+    const build = (id: string) => buildExercise(id, Math.max(1, e.sets.length), history, injuries)
     const status = statusFor(e.exerciseId, injuries)
     const paused = !!easingFor(e.exerciseId, injuries, history, todayKey())?.paused
     if (isStarted(e)) {
-      if (status !== 'fine') return [{ ...e, note: build(e.exerciseId).note, paused: true, plannedSets: undefined, was: e }]
-      return [e.paused && !paused ? { ...e, paused: undefined } : e]
+      if (status === 'fine') return [e]
+      const light = build(e.exerciseId)
+      const sets = status === 'avoid' ? e.sets.filter((x) => x.done) : lighten(e.sets, light.sets[0])
+      return [{ ...e, sets, note: light.note, paused: true, plannedSets: undefined, was: e }]
     }
     if (status === 'avoid') {
       const id = replacementFor(e.exerciseId, injuries, taken)
@@ -135,7 +154,10 @@ export function adjustSession(s: Session, history: Workout[], injuries: Injury[]
       const next = build(id)
       return [{ ...(e.plannedSets === undefined ? next : planned(next, e.plannedSets)), was: e }]
     }
-    if (status === 'ease' || (paused && !e.paused)) return [{ ...build(e.exerciseId), was: e }]
+    if (status === 'ease' || (paused && !e.paused)) {
+      const light = build(e.exerciseId)
+      return [{ ...light, sets: lighten(e.sets, light.sets[0]), was: e }]
+    }
     return [e.paused && !paused ? build(e.exerciseId) : e]
   })
   const change = sumPlanned(exercises) - sumPlanned(s.exercises)

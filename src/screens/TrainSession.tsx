@@ -299,7 +299,7 @@ function ExerciseCard({
       }),
     })
   }
-  const last = ex.sets[ex.sets.length - 1]
+  const last = ex.sets.at(-1) // none if it hurt before the first set
 
   return (
     <section className="card" aria-label={ex.name} style={{ padding: 14 }}>
@@ -432,11 +432,11 @@ function ExerciseCard({
         <button
           className="pill"
           style={{ border: 0, height: 36, cursor: 'pointer' }}
-          onClick={() => onChange({ ...ex, repsLeft: undefined, sets: [...ex.sets, { kg: last.kg, reps: last.reps, done: false }] })}
+          onClick={() => onChange({ ...ex, repsLeft: undefined, sets: [...ex.sets, { kg: last?.kg ?? '', reps: last?.reps ?? '', done: false }] })}
         >
           <Icon name="plus" size={13} /> Set
         </button>
-        {ex.sets.length > 1 && !last.done && (
+        {last && ex.sets.length > 1 && !last.done && (
           <button
             className="pill"
             style={{ border: 0, height: 36, cursor: 'pointer' }}

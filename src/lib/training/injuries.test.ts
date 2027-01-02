@@ -301,6 +301,23 @@ describe('targets', () => {
     expect(target('leg-press', history(before, light(4, 80)), better, 5)).toMatchObject({ kg: 70 })
   })
 
+  it('goes lighter than a weight that hurt, and stays there while sore', () => {
+    const sore = day(2, [did('leg-press', sets(80, 10), { hurt: true, paused: true })])
+    const next = target('leg-press', history(before, sore), [hurts('knee')], 4)
+    expect(next).toMatchObject({ kg: 70, paused: true })
+    expect(next.note).toMatch(/hurt last time/)
+    const after = target('leg-press', history(before, sore, light(4, 70)), [hurts('knee')], 6)
+    expect(after).toMatchObject({ kg: 70, paused: true })
+    expect(after.note).not.toMatch(/hurt last time/)
+  })
+
+  it('goes lighter still if the first session back hurts, then carries on up', () => {
+    const better = [hurts('knee', { betterAt: at(3) })]
+    const sore = day(4, [did('leg-press', sets(70, 10), { hurt: true, paused: true })])
+    expect(target('leg-press', history(before, sore), better, 6)).toMatchObject({ kg: 60, paused: true })
+    expect(target('leg-press', history(before, sore, light(6, 60)), better, 8)).toMatchObject({ kg: 80, paused: true })
+  })
+
   it('holds steady for a stand-in only ever done while hurt', () => {
     const shoulder = [hurts('shoulder')]
     const press = (n: number, kg: number) => day(n, [did('chest-press-machine', sets(kg, 8, 8, 8), { paused: true })])
@@ -358,9 +375,50 @@ describe('sessions and scores', () => {
     const back = adjustSession(hurt, [], [])
     expect(back.exercises.map((e) => e.exerciseId)).toEqual(PLAN[1].exercises.map((e) => e.id))
     expect(back.exercises.slice(0, 2).map((e) => e.sets[0].done)).toEqual([true, true])
-    expect(back.exercises[0]).toMatchObject({ plannedSets: 5 })
+    expect(back.exercises[0]).toMatchObject({ plannedSets: 5, sets: s.exercises[0].sets })
     expect(back.exercises[0].paused).toBeFalsy()
     expect(back.plannedSets).toBe(s.plannedSets)
+  })
+
+  const yesterday = Timestamp.fromMillis(Date.now() - 86_400_000) // sessions always start today
+  const pressed = history(day(0, [did('leg-press', sets(100, 10, 10, 10))]))
+  const press = (s: { exercises: { exerciseId: string }[] }) => s.exercises.findIndex((e) => e.exerciseId === 'leg-press')
+
+  it.each([['removed', []], ['better', [hurts('knee', { betterAt: yesterday })]]])(
+    'keeps light sets light when the injury is %s mid-workout', (_, after) => {
+      const s = newSession('w', PLAN[2], pressed, knee)
+      const i = press(s)
+      expect(s.exercises[i].sets[0].kg).toBe('80')
+      s.exercises[i].sets[0].done = true
+      const back = adjustSession(s, pressed, after)
+      expect(back.exercises[i]).toMatchObject({ paused: true })
+      const done = toWorkout(back, new Date()).exercises.find((e) => e.exerciseId === 'leg-press')
+      expect(done).toMatchObject({ paused: true, sets: [{ kg: 80, reps: 10 }] })
+      expect(adjustSession(back, pressed, after).exercises[i]).toMatchObject({ paused: true })
+    })
+
+  it('lightens the sets left of an exercise already started, and can undo it', () => {
+    const s = newSession('w', PLAN[2], pressed)
+    const i = press(s)
+    s.exercises[i].sets[0].done = true
+    const kgs = (x: typeof s) => x.exercises[i].sets.map((e) => e.kg)
+    expect(kgs(s)).toEqual(['100', '100', '100'])
+    const hurt = adjustSession(s, pressed, knee)
+    expect(kgs(hurt)).toEqual(['100', '80', '80'])
+    expect(adjustSession(hurt, pressed, knee)).toEqual(hurt)
+    hurt.exercises[i].sets[1].done = true
+    expect(kgs(adjustSession(hurt, pressed, []))).toEqual(['100', '80', '100'])
+    s.exercises[i].sets[0].done = false
+    s.exercises[i].hurt = true // before the first set
+    const bad = adjustSession(s, pressed, [hurts('knee', { severity: 'bad' })])
+    expect(bad.exercises[i]).toMatchObject({ hurt: true, sets: [] })
+    expect(kgs(adjustSession(bad, pressed, []))).toEqual(['100', '100', '100'])
+  })
+
+  it('never makes a light exercise heavier when it hurts again', () => {
+    const s = newSession('w', PLAN[2], pressed, [hurts('knee', { betterAt: yesterday })])
+    expect(s.exercises[press(s)].sets[0].kg).toBe('70')
+    expect(adjustSession(s, pressed, knee).exercises[press(s)].sets[0].kg).toBe('70')
   })
 
   it('changes what is left of a workout in progress, and keeps what was done', () => {
@@ -369,7 +427,7 @@ describe('sessions and scores', () => {
     const after = adjustSession(s, [], [hurts('knee', { severity: 'bad' })])
     expect(after.exercises.map((e) => e.exerciseId)).toEqual(
       ['squat', 'romanian-deadlift', 'hammer-curl', 'overhead-triceps', 'calf-raise'])
-    expect(after.exercises[0]).toMatchObject({ paused: true, sets: s.exercises[0].sets })
+    expect(after.exercises[0]).toMatchObject({ paused: true, sets: [{ kg: '60', reps: '6', done: true }] })
     expect(after.plannedSets).toBe(s.plannedSets! - 5 - 2) // squat and leg curl
   })
 })
