@@ -11,6 +11,7 @@ export type Entry = {
   sets: WorkoutSet[] // can be empty if it hurt
   repsLeft?: RepsLeft
   hurt: boolean
+  hurtAtKg?: number
   paused: boolean // kept light for an injury
   pausedPartWay: boolean
   easy: boolean // an easy day, or kept light for an injury
@@ -42,6 +43,7 @@ export function entriesFor(workouts: Workout[], exerciseId: string): Entry[] {
       sets,
       repsLeft: found.findLast((e) => e.repsLeft)?.repsLeft,
       hurt,
+      hurtAtKg: found.findLast((e) => e.hurt)?.hurtAtKg,
       paused: found.some((e) => e.paused),
       pausedPartWay: found.some((e) => e.pausedPartWay),
       easy: !!w.easy || found.some((e) => e.paused),

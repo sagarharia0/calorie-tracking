@@ -15,10 +15,9 @@ const AVOIDED_REPS = 0.5 // if they add it anyway
 const AFTER_PAIN = 0.8
 
 // As if the light sessions never happened, to compare with no injury at all.
-// Where it hurt before a set was done there's no weight to go by, so that's out too.
 const withoutLight = (workouts: Workout[], id: string): Workout[] =>
   workouts.map((w) => (w.kind === 'strength'
-    ? { ...w, exercises: w.exercises.filter((e) => e.exerciseId !== id || (e.sets.length > 0 && (!e.paused || e.pausedPartWay))) }
+    ? { ...w, exercises: w.exercises.filter((e) => e.exerciseId !== id || !e.paused || e.pausedPartWay) }
     : w))
 
 // The usual target, unless something hurts or has only just got better.

@@ -18,6 +18,7 @@ export type SessionExercise = {
   plannedSets?: number // from the plan, and kept when it's swapped
   repsLeft?: RepsLeft
   hurt?: boolean
+  hurtAtKg?: string
   paused?: boolean // light because of an injury
   was?: SessionExercise // before it was changed for an injury
   picked?: boolean // the owner's own choice of what to do instead
@@ -227,6 +228,13 @@ export function canTick(exerciseId: string, set: SessionSet): boolean {
   return Number.isInteger(reps) && reps > 0 && kg >= 0 && (set.kg.trim() !== '' || blankOk)
 }
 
+// Tapping it again takes it back.
+export const toggleHurt = (ex: SessionExercise): SessionExercise => ({
+  ...ex,
+  hurt: !ex.hurt,
+  hurtAtKg: ex.hurt ? undefined : (ex.sets.find((s) => !s.done) ?? ex.sets.at(-1))?.kg,
+})
+
 // Swapping keeps the plan's set count. If it hurt, that stays on record and the
 // replacement takes over the sets that were left.
 export function swapExercise(ex: SessionExercise, id: string, history: Workout[], injuries: Injury[] = []): SessionExercise[] {
@@ -267,6 +275,7 @@ export function toWorkout(s: Session, finishedAt: Date): Omit<StrengthWorkout, '
       ...(e.plannedSets ? { plannedSets: e.plannedSets } : {}),
       ...(e.repsLeft && allDone(e) && !e.hurt ? { repsLeft: e.repsLeft } : {}),
       ...(e.hurt ? { hurt: true } : {}),
+      ...(e.hurt && e.hurtAtKg ? { hurtAtKg: Number(e.hurtAtKg) } : {}),
       ...(e.paused ? { paused: true } : {}),
       ...(e.paused && e.was?.exerciseId === e.exerciseId && !e.was.paused && e.was.sets.some((x) => x.done)
         ? { pausedPartWay: true } : {}),

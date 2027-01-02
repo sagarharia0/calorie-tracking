@@ -139,6 +139,13 @@ export function guessFromSimilar(ex: Exercise, workouts: Workout[], today: DateK
 // a single set was done. Null if no weight is known.
 function kgAfterPain(ex: Exercise, entries: Entry[], usual: WorkoutSet[] | null): number | null {
   const run = entries.slice(entries.findLastIndex((e) => !e.hurt && !e.easy) + 1).filter((e) => e.hurt)
+  const last = run.at(-1)
+  if (last?.hurtAtKg !== undefined) {
+    // It was either the last set done or the next one, so go below both.
+    const done = last.sets.length > 0 ? topSets(ex.id, last.sets).load : Infinity
+    const below = trimKg(Math.min(last.hurtAtKg, done) - ex.stepKg)
+    return below > 0 ? below : ex.bodyweight ? 0 : null
+  }
   const at = run.findLastIndex((e) => e.sets.length > 0)
   const sets = at < 0 ? usual : run[at].sets
   if (!sets) return ex.bodyweight ? 0 : null

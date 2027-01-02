@@ -8,7 +8,7 @@ import { targetFor } from './injuryTarget'
 import { EXERCISES, PLAN, getExercise } from './plan'
 import { lastSetsFor } from './progress'
 import { scoreWorkout } from './score'
-import { adjustSession, newSession, swapExercise, toWorkout } from './session'
+import { adjustSession, newSession, swapExercise, toggleHurt, toWorkout } from './session'
 
 const START = '2026-01-05' // a Monday
 const at = (n: number, hour = 12) => Timestamp.fromMillis(parseKey(addDays(START, n)).getTime() + hour * 3_600_000)
@@ -341,15 +341,14 @@ describe('targets', () => {
           for (const how of ['fine', 'hurt', 'at once'] as const) for (const partWay of n === 2 ? [false, true] : [false]) {
             const reps = how === 'at once' ? [] : sets(kg, 10)
             const w = day(n, [did('leg-press', partWay ? [...sets(100, 10), ...reps] : reps, {
-              paused: true, plannedSets: undefined, ...(how === 'fine' ? {} : { hurt: true }), ...(partWay ? { pausedPartWay: true } : {}),
+              paused: true, plannedSets: undefined, ...(how === 'fine' ? {} : { hurt: true, hurtAtKg: kg }), ...(partWay ? { pausedPartWay: true } : {}),
             })], easy ? { easy } : {})
             const after = [w, ...h]
             const next = target('leg-press', after, injuries(n + 2), n + 2).kg
             const at = `${path} | ${kg} ${how}${easy ? ' easy' : ''}${partWay ? ' part-way' : ''}`
-            const limit = how === 'at once' ? shown.kg : kg
             checked++
-            if (next !== null && how !== 'fine' && next >= limit) wrong.push(`${at} > ${next}`)
-            if (next !== null && how === 'fine' && betterOn === undefined && next > limit) wrong.push(`${at} > ${next}`)
+            if (next !== null && how !== 'fine' && next >= kg) wrong.push(`${at} > ${next}`)
+            if (next !== null && how === 'fine' && betterOn === undefined && next > kg) wrong.push(`${at} > ${next}`)
             go(after, n + 2, at)
           }
       }
@@ -371,8 +370,13 @@ describe('targets', () => {
     expect(target('chest-press-machine', old, [hurts('shoulder')], 202).kg).toBeLessThanOrEqual(normal)
 
     // The guess hurt at once, and the injury was only reported afterwards.
-    const hurtAtOnce = day(202, [did('chest-press-machine', [], { hurt: true })])
-    expect(target('chest-press-machine', [hurtAtOnce, ...old], [hurts('shoulder')], 204).kg).toBeLessThan(normal)
+    // Here the exercise it was guessed from hurt too, or there's been a rest.
+    const atOnce = did('chest-press-machine', [], { hurt: true, hurtAtKg: normal })
+    for (const more of [[], [did('incline-db-press', [], { hurt: true, hurtAtKg: 16 })]]) for (const later of [204, 215]) {
+      const h = [day(202, [atOnce, ...more]), ...old]
+      expect(target('chest-press-machine', h, [hurts('shoulder')], later).kg).toBeLessThan(normal)
+      expect(target('chest-press-machine', h, [], later).kg).toBeLessThan(normal)
+    }
 
     // Too heavy to reach the lowest reps, so it comes down.
     const heavy = history(day(0, [did('chest-press-machine', sets(50, 5, 4, 4), { paused: true })]))
@@ -380,6 +384,14 @@ describe('targets', () => {
     const few = day(0, [did('leg-press', sets(100, 7, 6, 6))])
     const better = [hurts('knee', { betterAt: at(1) })]
     expect(target('leg-press', history(few, light(2, 70), light(4, 80)), better, 6)).toMatchObject({ kg: 90, paused: false })
+  })
+
+  it('ends easing back in below the usual weight if that is what hurt', () => {
+    for (const more of [{}, { hurtAtKg: 100 }]) {
+      const first = day(1, [did('leg-press', [], { hurt: true, ...more })])
+      const h = history(before, first, light(4, 60), light(6, 80))
+      expect(target('leg-press', h, [hurts('knee', { betterAt: at(3) })], 8)).toMatchObject({ kg: 90, paused: false })
+    }
   })
 
   it('makes an exercise lighter even if it was only ever done on an easy day', () => {
@@ -611,6 +623,17 @@ describe('sessions and scores', () => {
     s.exercises[0].sets.slice(0, 2).forEach((x) => { x.kg = '60'; x.done = true })
     return s
   }
+
+  it('remembers the weight on screen when it hurt, through a swap and a report', () => {
+    const s = newSession('w', PLAN[1], [])
+    s.exercises[0].sets.forEach((x) => { x.kg = '60' })
+    s.exercises[0] = toggleHurt(s.exercises[0])
+    expect(toggleHurt(s.exercises[0])).toMatchObject({ hurt: false, hurtAtKg: undefined })
+    const swapped = { ...s, exercises: [...swapExercise(s.exercises[0], 'leg-press', []), ...s.exercises.slice(1)] }
+    for (const x of [s, swapped, adjustSession(s, [], knee), adjustSession(swapped, [], knee)]) {
+      expect(toWorkout(x, new Date()).exercises[0]).toMatchObject({ exerciseId: 'squat', sets: [], hurt: true, hurtAtKg: 60 })
+    }
+  })
 
   it('adds nothing when it was swapped before the injury was reported', () => {
     const s = sore()

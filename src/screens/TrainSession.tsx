@@ -17,7 +17,7 @@ import { mustRest, statusFor } from '../lib/training/injuries'
 import { EXERCISES, alternativesFor, getExercise } from '../lib/training/plan'
 import { lastSetsFor } from '../lib/training/progress'
 import {
-  allDone, canFinish, canTick, clearSession, exerciseByName, loadSession, saveSession, swapExercise, toWorkout,
+  allDone, canFinish, canTick, clearSession, exerciseByName, loadSession, saveSession, swapExercise, toggleHurt, toWorkout,
   type Session, type SessionExercise, type SessionSet,
 } from '../lib/training/session'
 import { cueForSet, getTechnique } from '../lib/training/technique'
@@ -453,7 +453,7 @@ function ExerciseCard({
             border: 0, height: 44, padding: '0 14px', cursor: 'pointer',
             ...(ex.hurt ? { background: 'var(--ink)', color: '#fff' } : {}),
           }}
-          onClick={() => onChange({ ...ex, hurt: !ex.hurt })}
+          onClick={() => onChange(toggleHurt(ex))}
         >
           It hurts
         </button>
