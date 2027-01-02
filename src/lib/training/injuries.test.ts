@@ -370,6 +370,10 @@ describe('targets', () => {
     expect(normal).toBeLessThan(60)
     expect(target('chest-press-machine', old, [hurts('shoulder')], 202).kg).toBeLessThanOrEqual(normal)
 
+    // The guess hurt at once, and the injury was only reported afterwards.
+    const hurtAtOnce = day(202, [did('chest-press-machine', [], { hurt: true })])
+    expect(target('chest-press-machine', [hurtAtOnce, ...old], [hurts('shoulder')], 204).kg).toBeLessThan(normal)
+
     // Too heavy to reach the lowest reps, so it comes down.
     const heavy = history(day(0, [did('chest-press-machine', sets(50, 5, 4, 4), { paused: true })]))
     expect(target('chest-press-machine', heavy, [hurts('shoulder')], 2)).toMatchObject({ kg: 45 })
