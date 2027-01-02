@@ -9,7 +9,7 @@ import { useInjuries } from '../hooks/useInjuries'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { todayKey } from '../lib/dateKey'
 import { deleteInjury, newInjuryId, saveInjury } from '../lib/repo/injuries'
-import { AREAS, MOVEMENTS, WARNING_SIGNS, areaLabel, isActive, movementsFor } from '../lib/training/injuries'
+import { AREAS, MOVEMENTS, WARNING_SIGNS, areaLabel, isActive, isReturning, movementsFor } from '../lib/training/injuries'
 import { adjustSaved } from '../lib/training/session'
 import type { BodyArea, Injury, InjuryArea } from '../types/firestore'
 
@@ -82,8 +82,9 @@ function InjuryForm({ uid, existing, others, othersReady }: {
   const [id] = useState(() => existing?.id ?? newInjuryId(uid))
   const startedOn = existing?.startedOn ?? todayKey()
 
-  // One report for each area, so the one that's already there is updated.
-  const already = !existing && !busy && others.find((i) => i.area === area && i.id !== id && isActive(i))
+  // One report for each area, so one that's still sore or easing back in is updated.
+  const already = !existing && !busy && others.find((i) =>
+    i.area === area && i.id !== id && (isActive(i) || isReturning(i, workouts ?? [], todayKey())))
   if (already) return <Navigate to={`/train/injury?id=${encodeURIComponent(already.id)}`} replace />
 
   const likely = area ? movementsFor(area) : []
@@ -114,7 +115,7 @@ function InjuryForm({ uid, existing, others, othersReady }: {
 
   return (
     <div className="col gap-14">
-      {existing && (
+      {existing && isActive(existing) && (
         <button
           className="btn accent"
           disabled={busy || !ready}
@@ -179,12 +180,12 @@ function InjuryForm({ uid, existing, others, othersReady }: {
 
           {failed && <div role="alert" style={{ color: 'var(--danger)', fontWeight: 600 }}>That didn't work. Try again.</div>}
           <button
-            className={existing ? 'btn' : 'btn accent'}
+            className={existing && isActive(existing) ? 'btn' : 'btn accent'}
             disabled={!level || busy || !ready}
             style={{ height: 52, cursor: 'pointer', opacity: level && !busy && ready ? 1 : 0.5 }}
             onClick={onSave}
           >
-            {busy ? 'Saving…' : existing ? 'Save changes' : 'Adjust my plan'}
+            {busy ? 'Saving…' : existing && isActive(existing) ? 'Save changes' : 'Adjust my plan'}
           </button>
           <div className="muted" style={{ fontSize: 12.5, fontWeight: 500, lineHeight: 1.45 }}>
             This follows fixed, cautious rules. It isn't medical advice, so stop anything that hurts.

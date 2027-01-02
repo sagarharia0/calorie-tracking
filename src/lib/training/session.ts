@@ -99,19 +99,26 @@ export function newSession(id: string, day: PlanDay | null, history: Workout[], 
 
 const isStarted = (e: SessionExercise) => !!e.hurt || e.sets.some((x) => x.done)
 
-// Ticked sets stay. The rest get lighter, and never heavier than they were or
-// than the most they've been given since.
-const lighten = (sets: SessionSet[], to: SessionSet, most?: number): SessionSet[] =>
-  sets.map((x) => {
-    if (x.done) return x
-    const kgs = [to.kg, to.kg && x.kg, most === undefined ? '' : String(most)].filter((kg) => kg !== '').map(Number)
-    return { ...to, kg: kgs.length > 0 ? String(Math.min(...kgs)) : '' }
-  })
+type Most = { kg: string; reps: string }
 
-// The lightest weight still to do on each exercise already changed for an injury.
-const currentKg = (s: Session) => new Map(s.exercises.filter((e) => e.was).flatMap((e): [string, number][] => {
-  const kgs = e.sets.filter((x) => !x.done && x.kg !== '').map((x) => Number(x.kg))
-  return kgs.length > 0 ? [[e.exerciseId, Math.min(...kgs)]] : []
+const least = (...values: string[]) => {
+  const known = values.filter((v) => v !== '').map(Number)
+  return known.length > 0 ? String(Math.min(...known)) : ''
+}
+
+// Ticked sets stay. The rest get easier, and never harder than they were or
+// than they've been since.
+const lighten = (sets: SessionSet[], to: SessionSet, most: Most = { kg: '', reps: '' }): SessionSet[] =>
+  sets.map((x) => (x.done ? x : {
+    ...to,
+    kg: least(to.kg, to.kg && x.kg, most.kg),
+    reps: least(to.reps, x.reps, most.reps),
+  }))
+
+// The easiest set still to do on each exercise already changed for an injury.
+const easiestLeft = (s: Session) => new Map(s.exercises.filter((e) => e.was).map((e): [string, Most] => {
+  const toDo = e.sets.filter((x) => !x.done)
+  return [e.exerciseId, { kg: least(...toDo.map((x) => x.kg)), reps: least(...toDo.map((x) => x.reps)) }]
 }))
 
 // The ticked sets, then as many of the original ones as are still to do.
@@ -140,7 +147,7 @@ function restoreExercises(s: Session): SessionExercise[] {
 // can be run again whenever an injury is added, changed or removed.
 export function adjustSession(s: Session, history: Workout[], injuries: Injury[]): Session {
   const original = restoreExercises(s)
-  const current = currentKg(s)
+  const current = easiestLeft(s)
   const taken = new Set(original.map((e) => e.exerciseId))
   const left: NonNullable<Session['left']> = []
   const exercises = original.flatMap((e, at): SessionExercise[] => {

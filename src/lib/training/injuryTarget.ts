@@ -12,6 +12,7 @@ const NOTES: Record<Easing['kind'], (area: string) => string> = {
 }
 
 const AVOIDED_REPS = 0.5 // if they add it anyway
+const AFTER_PAIN = 0.8
 
 // The usual target, unless something hurts or has only just got better.
 export function targetFor(
@@ -44,8 +45,16 @@ export function targetFor(
   const hurtAtOnce = entries.length - 1 - entries.findLastIndex((e) => !e.hurt || e.sets.length > 0)
   const lowest = Math.round((Math.min(...limits) - hurtAtOnce * ex.stepKg) * 100) / 100
   const eased = latest?.hurt ? Math.min(lowest, target.kg ?? 0) : lowest
-  // With no weight to take off, do fewer reps instead.
-  const reps = ex.bodyweight ? Math.ceil(ex.reps[0] * (factor || AVOIDED_REPS)) : ex.reps[0]
+  // With no weight to take off, the reps come down in the same way.
+  let reps = ex.reps[0]
+  if (ex.bodyweight) {
+    reps = Math.ceil(reps * (easing.factor || AVOIDED_REPS))
+    const before = entries.at(-1 - hurtAtOnce)
+    const managed = before && Math.max(...before.sets.map((x) => x.reps))
+    if (managed && before.hurt) reps = Math.min(reps, managed * AFTER_PAIN)
+    else if (managed && before.easy && easing.kind === 'injured') reps = Math.min(reps, managed)
+    reps = Math.max(1, Math.floor(reps * AFTER_PAIN ** hurtAtOnce))
+  }
   return {
     kg: eased > 0 ? eased : ex.bodyweight ? 0 : null,
     reps: Array.from({ length: setCount }, () => reps),

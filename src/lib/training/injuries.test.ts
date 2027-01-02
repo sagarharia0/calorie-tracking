@@ -341,6 +341,18 @@ describe('targets', () => {
     expect(target('chest-press-machine', history(press(0, 50), press(2, 50)), shoulder, 4)).toMatchObject({ kg: 50 })
   })
 
+  it('lowers reps after pain, and never raises them while sore, with no weight to change', () => {
+    const calves = (n: number, reps: number[], more: Partial<WorkoutExercise> = {}) =>
+      day(n, [did('calf-raise', sets(0, ...reps), { paused: true, ...more })])
+    const back = [hurts('lower-back')]
+    const usual = day(0, [did('calf-raise', sets(0, 12, 12, 12))])
+    const reps = (...h: StrengthWorkout[]) => target('calf-raise', history(...h), back, 9).reps[0]
+    expect(reps(usual, calves(2, [8], { hurt: true }))).toBe(6)
+    expect(reps(usual, calves(2, [8], { hurt: true }), calves(4, [6, 6, 6]))).toBe(6)
+    expect(reps(usual, calves(2, [], { hurt: true }))).toBe(6)
+    expect(reps(calves(0, [8, 8, 8]))).toBe(8) // never done before it hurt
+  })
+
   it('takes reps off when there is no weight to take off', () => {
     const h = history(day(0, [did('calf-raise', sets(0, 12, 12, 12))]))
     expect(target('calf-raise', h, [hurts('lower-back')], 2)).toMatchObject({ kg: 0, reps: [8, 8, 8], paused: true })
@@ -454,6 +466,17 @@ describe('sessions and scores', () => {
       expect(adjustSession(hurt, pressed, both).exercises[i].sets.at(-1)?.kg).toBe('50')
       expect(adjustSession(hurt, pressed, []).exercises[i].sets.at(-1)?.kg).toBe('100')
     }
+  })
+
+  it('never raises the reps left when it hurts again or is updated', () => {
+    const calves = history(day(0, [did('calf-raise', sets(0, 12, 12))]))
+    const s = newSession('w', PLAN[1], calves, [hurts('lower-back', { betterAt: yesterday })])
+    const left = (x: typeof s) => x.exercises.find((e) => e.exerciseId === 'calf-raise')!.sets
+    expect(left(s)[0].reps).toBe('7')
+    const again = adjustSession(s, calves, [hurts('lower-back')])
+    expect(left(again)[0].reps).toBe('7')
+    left(again).forEach((x) => { x.reps = '5' })
+    expect(left(adjustSession(again, calves, [hurts('lower-back'), hurts('neck')]))[0].reps).toBe('5')
   })
 
   it('never makes a light exercise heavier when it hurts again', () => {

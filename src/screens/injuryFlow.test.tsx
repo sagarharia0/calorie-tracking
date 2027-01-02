@@ -248,3 +248,18 @@ it('waits for past workouts before changing anything', () => {
     expect(screen.getByRole('button', { name })).toHaveProperty('disabled', true)
   }
 })
+
+it('reopens an area still easing back in instead of adding it twice', async () => {
+  const old = Timestamp.fromMillis(Date.now() - 5 * 86_400_000)
+  h.injuries = [{ ...knee, id: 'i0', betterAt: Timestamp.fromMillis(Date.now() - 86_400_000) }]
+  h.history = [{
+    id: 'w0', kind: 'strength', name: 'Gym', date: '2026-01-01', startedAt: old, finishedAt: old, planDay: 'A',
+    exercises: [{ exerciseId: 'squat', name: 'Squat', sets: [{ kg: 100, reps: 8 }] }],
+  }]
+  open('/train')
+  await click('Something hurts')
+  await click('Knee')
+  expect(screen.queryByRole('button', { name: "It's better" })).toBeNull()
+  await click('Adjust my plan')
+  expect(h.injuries).toEqual([{ ...knee, id: 'i0' }])
+})
