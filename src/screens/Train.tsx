@@ -1,38 +1,50 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CoachCard } from '../components/training/CoachCard'
+import { InjuryCards } from '../components/training/InjuryCard'
 import { ScoreBreakdown } from '../components/training/ScoreBreakdown'
 import { Icon } from '../components/ui/Icon'
 import { Screen } from '../components/ui/Screen'
 import { TabBar } from '../components/ui/TabBar'
 import { useAuth } from '../contexts/AuthContext'
+import { useInjuries } from '../hooks/useInjuries'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { formatPastDate, todayKey } from '../lib/dateKey'
 import { deleteWorkout, newWorkoutId } from '../lib/repo/workouts'
-import { PLAN, estimateMinutes, getExercise, type PlanDay } from '../lib/training/plan'
+import { adjustDay, easingFor, isActive, mustRest } from '../lib/training/injuries'
+import { PLAN, estimateMinutes, getExercise } from '../lib/training/plan'
 import { WEEKLY_GOAL, nextPlanDay, weekProgress } from '../lib/training/progress'
 import { scoreWorkout } from '../lib/training/score'
 import { formatSet, loadSession, newSession, saveSession } from '../lib/training/session'
-import type { PlanDayId, Workout } from '../types/firestore'
+import type { Injury, PlanDayId, Workout } from '../types/firestore'
 
 const HISTORY_PAGE = 20
+const NONE: Injury[] = []
 
 export default function Train() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { workouts, error } = useWorkouts()
+  const { injuries: loaded, error: injuriesError } = useInjuries()
+  const injuries = loaded ?? NONE
   const [picked, setPicked] = useState<PlanDayId | null>(null)
   const [shown, setShown] = useState(HISTORY_PAGE)
   if (!user) return null
 
   const history = workouts ?? []
-  const ready = workouts !== null || error
+  const ready = (workouts !== null || error) && (loaded !== null || injuriesError)
   const inProgress = loadSession(user.uid)
-  const upNext = nextPlanDay(history)
-  const day = PLAN.find((d) => d.id === (picked ?? upNext))!
+  // The first day from there on with anything left to do.
+  const turn = PLAN.findIndex((d) => d.id === nextPlanDay(history))
+  const rotation = [...PLAN.slice(turn), ...PLAN.slice(0, turn)]
+  const upNext = (rotation.find((d) => adjustDay(d, injuries).exercises.length > 0) ?? rotation[0]).id
+  const day = adjustDay(PLAN.find((d) => d.id === (picked ?? upNext))!, injuries)
+  const nothingLeft = day.exercises.length === 0
 
-  const start = (planDay: PlanDay | null) => {
-    saveSession(user.uid, newSession(newWorkoutId(user.uid), planDay, history))
+  const start = (planDay: PlanDayId | null) => {
+    if (injuries.some(isActive)) return navigate(`/train/check-in${planDay ? `?day=${planDay}` : ''}`)
+    const chosen = PLAN.find((d) => d.id === planDay) ?? null
+    saveSession(user.uid, newSession(newWorkoutId(user.uid), chosen, history, injuries))
     navigate('/train/session')
   }
 
@@ -49,6 +61,14 @@ export default function Train() {
           </div>
         )}
 
+        {injuriesError && !loaded && (
+          <div className="card chip-fat" role="alert" style={{ marginBottom: 14, padding: 12, fontWeight: 600 }}>
+            Couldn't load what you said hurts, so the plan below isn't adjusted for it.
+          </div>
+        )}
+
+        <InjuryCards uid={user.uid} injuries={injuries} workouts={history} />
+
         <WeekCard workouts={history} />
 
         {inProgress ? (
@@ -56,7 +76,7 @@ export default function Train() {
             <div className="section-title" style={{ marginBottom: 6 }}>In progress</div>
             <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 14 }}>{inProgress.name}</div>
             <button className="btn accent" onClick={() => navigate('/train/session')}>
-              Continue workout
+              {mustRest(injuries) ? 'Save or discard workout' : 'Continue workout'}
             </button>
           </div>
         ) : (
@@ -87,25 +107,44 @@ export default function Train() {
             </div>
             <div style={{ fontSize: 20, fontWeight: 800 }}>{day.name}</div>
             <div className="muted" style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 12 }}>
-              About {estimateMinutes(day)} min
+              {nothingLeft ? 'Nothing here is safe for now. Rest, or pick another day.' : `About ${estimateMinutes(day)} min`}
             </div>
             <div className="col gap-6" style={{ marginBottom: 16 }}>
               {day.exercises.map((e) => (
                 <div key={e.id} className="row spread" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                  <span>{getExercise(e.id)?.name}</span>
+                  <span>
+                    {getExercise(e.id)?.name}
+                    {(day.swapped[e.id] || easingFor(e.id, injuries, history, todayKey())?.paused) && (
+                      <span className="muted" style={{ display: 'block', fontSize: 12 }}>
+                        {[
+                          day.swapped[e.id] && `Instead of ${getExercise(day.swapped[e.id])?.name.toLowerCase()}`,
+                          easingFor(e.id, injuries, history, todayKey())?.paused && 'Lighter for now',
+                        ].filter(Boolean).join('. ')}
+                      </span>
+                    )}
+                  </span>
                   <span className="muted tnum">
                     {e.sets} × {getExercise(e.id)?.reps.join('–')}
                   </span>
                 </div>
               ))}
+              {day.left.length > 0 && (
+                <div className="muted" style={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.45 }}>
+                  Left out for now: {day.left.map((id) => getExercise(id)?.name.toLowerCase()).join(', ')}.
+                </div>
+              )}
             </div>
-            <button className="btn accent" disabled={!ready} onClick={() => start(day)}>
+            <button className="btn accent" disabled={!ready || nothingLeft} style={{ opacity: nothingLeft ? 0.5 : 1 }} onClick={() => start(day.id)}>
               {ready ? 'Start workout' : 'Loading…'}
             </button>
           </div>
         )}
 
-        <CoachCard uid={user.uid} workouts={history} />
+        <button className="btn ghost" style={{ marginBottom: 14, cursor: 'pointer' }} onClick={() => navigate('/train/injury')}>
+          Something hurts
+        </button>
+
+        {ready && <CoachCard uid={user.uid} workouts={history} injuries={injuries} />}
 
         <div className="row gap-10" style={{ marginBottom: 20 }}>
           <button className="btn ghost" onClick={() => navigate('/train/cardio')}>Log cardio</button>

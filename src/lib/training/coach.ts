@@ -1,5 +1,6 @@
-import { addDays, todayKey } from '../dateKey'
-import type { DateKey, Workout, WorkoutSet } from '../../types/firestore'
+import { addDays, dateKey, todayKey } from '../dateKey'
+import type { DateKey, Injury, Workout, WorkoutSet } from '../../types/firestore'
+import { easingFor, statusFor, statusUnder } from './injuries'
 import { MUSCLES, fullWeeks, musclesFor, plannedMuscleSets, weeklyMuscleSets } from './muscles'
 import { EXERCISES, PLAN, alternativesFor, getExercise, type Exercise, type SwapGroup } from './plan'
 import { WEEKLY_GOAL, isStrength, lastSetsFor, nextTarget, weekProgress, type Target } from './progress'
@@ -66,8 +67,14 @@ const hurtSince = (workouts: Workout[], from: DateKey): Set<string> =>
     ...EXERCISES.map((e) => e.id).filter((id) => skipEasyDays(entriesFor(workouts, id)).at(-1)?.hurt),
   ])
 
+// Exercises the plan worked around at some point since then, for an injury.
+const affectedSince = (injuries: Injury[], from: DateKey): string[] =>
+  injuries
+    .filter((i) => !i.betterAt || dateKey(i.betterAt.toDate()) >= from)
+    .flatMap((i) => EXERCISES.map((e) => e.id).filter((id) => statusUnder(i, id) !== 'fine'))
+
 // Null once it's out of date: after a break, or when the swap has been made.
-export function adviceFor(workouts: Workout[], exerciseId: string, today: DateKey): Advice | null {
+export function adviceFor(workouts: Workout[], exerciseId: string, today: DateKey, injuries: Injury[] = []): Advice | null {
   if (isBackAfterBreak(workouts, exerciseId, today)) return null
   const plateau = plateauFor(exerciseId, entriesFor(workouts, exerciseId))
   if (!plateau) return null
@@ -76,9 +83,10 @@ export function adviceFor(workouts: Workout[], exerciseId: string, today: DateKe
   const since = plateau.latest.date
   const from = addDays(since, -RECENT_DAYS)
   // A swap has to be something new, and nothing that hurts.
+  const sore = EXERCISES.map((e) => e.id).filter((id) => statusFor(id, injuries) !== 'fine')
   const doneAlready = workouts.filter(isStrength).filter((w) => w.date >= from && w.date <= since)
     .flatMap((w) => w.exercises.map((e) => e.exerciseId))
-  const advice = stallAdvice(exerciseId, ex, plateau, new Set([...hurtSince(workouts, from), ...doneAlready]))
+  const advice = stallAdvice(exerciseId, ex, plateau, new Set([...hurtSince(workouts, from), ...doneAlready, ...sore]))
   const swapped = advice.swapTo && entriesFor(workouts, advice.swapTo).some((e) => e.date > since)
   return swapped ? null : advice
 }
@@ -131,6 +139,13 @@ export function guessFromSimilar(ex: Exercise, workouts: Workout[], today: DateK
 // a single set was done. Null if no weight is known.
 function kgAfterPain(ex: Exercise, entries: Entry[], usual: WorkoutSet[] | null): number | null {
   const run = entries.slice(entries.findLastIndex((e) => !e.hurt && !e.easy) + 1).filter((e) => e.hurt)
+  const last = run.at(-1)
+  if (last?.hurtAtKg !== undefined) {
+    // It was either the last set done or the next one, so go below both.
+    const done = last.sets.length > 0 ? topSets(ex.id, last.sets).load : Infinity
+    const below = trimKg(Math.min(last.hurtAtKg, done) - ex.stepKg)
+    return below > 0 ? below : ex.bodyweight ? 0 : null
+  }
   const at = run.findLastIndex((e) => e.sets.length > 0)
   const sets = at < 0 ? usual : run[at].sets
   if (!sets) return ex.bodyweight ? 0 : null
@@ -138,7 +153,7 @@ function kgAfterPain(ex: Exercise, entries: Entry[], usual: WorkoutSet[] | null)
   return kg > 0 ? kg : ex.bodyweight ? 0 : null
 }
 
-export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[], today: DateKey = todayKey()): Target {
+export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[], today: DateKey = todayKey(), injuries: Injury[] = []): Target {
   const fill = (reps: number) => Array.from({ length: setCount }, () => reps)
   const usual = lastSetsFor(workouts, ex.id)
   const target = nextTarget(ex, setCount, usual)
@@ -168,7 +183,7 @@ export function coachedTarget(ex: Exercise, setCount: number, workouts: Workout[
       note: 'First time back after a break. Start here or lighter, then build up.',
     }
   }
-  const advice = adviceFor(workouts, ex.id, today)
+  const advice = adviceFor(workouts, ex.id, today, injuries)
   if (!advice) return target
   return advice.target
     ? { kg: advice.target.kg, reps: fill(advice.target.reps), note: advice.text }
@@ -211,10 +226,11 @@ function recentExercises(workouts: Workout[], today: DateKey): string[] {
   )]
 }
 
-export function findingsFor(workouts: Workout[], today: DateKey): Finding[] {
+export function findingsFor(workouts: Workout[], today: DateKey, injuries: Injury[] = []): Finding[] {
   const findings: Finding[] = []
   const advice = recentExercises(workouts, today).flatMap((id) => {
-    const a = adviceFor(workouts, id, today)
+    if (easingFor(id, injuries, workouts, today)) return [] // targets are paused
+    const a = adviceFor(workouts, id, today, injuries)
     return a ? [{ id, name: exerciseName(id, workouts), ...a }] : []
   })
   const stalled = advice.filter((a) => a.kind === 'stalled')
@@ -235,7 +251,7 @@ export function findingsFor(workouts: Workout[], today: DateKey): Finding[] {
   const pressChange = groupChange(workouts, 'press', today)
   const rowChange = groupChange(workouts, 'row', today)
   const hurting = hurtSince(workouts, addDays(today, -RECENT_DAYS))
-  const rowsHurt = [...hurting].some((id) => groupOf(id) === 'row')
+  const rowsHurt = [...hurting, ...affectedSince(injuries, addDays(today, -RECENT_DAYS))].some((id) => groupOf(id) === 'row')
   if (!rowsHurt && pressChange !== null && rowChange !== null && pressChange > 0 && pressChange - rowChange >= PRESS_AHEAD) {
     findings.push({
       kind: 'press-ahead',
@@ -245,7 +261,7 @@ export function findingsFor(workouts: Workout[], today: DateKey): Finding[] {
   }
 
   const week = consistency(workouts, today)
-  const neglected = neglectedMuscles(workouts, today)
+  const neglected = neglectedMuscles(workouts, today, injuries)
   if (neglected.length > 0) {
     findings.push({
       kind: 'neglected',
@@ -289,11 +305,11 @@ export function fourWeekProgress(workouts: Workout[], today: DateKey): { up: num
 // Muscles getting far fewer sets than planned for the plan days that were done,
 // so it points at skipped exercises and not at missed sessions. The days don't
 // share muscles out evenly, so a full week would be the wrong thing to compare.
-export function neglectedMuscles(workouts: Workout[], today: DateKey) {
+export function neglectedMuscles(workouts: Workout[], today: DateKey, injuries: Injury[] = []) {
   const actual = weeklyMuscleSets(workouts, today)
   const { from, to, weeks } = fullWeeks(workouts, today)
   if (!actual || weeks < 2) return []
-  const painful = new Set([...hurtSince(workouts, from)].flatMap(musclesFor))
+  const painful = new Set([...hurtSince(workouts, from), ...affectedSince(injuries, from)].flatMap(musclesFor))
   const recent = workouts.filter(isStrength).filter((w) => w.date >= from && w.date < to)
   // Nobody knows what a custom exercise trains, so it might fill the gap.
   const customSets = recent.flatMap((w) => w.exercises).filter((e) => !getExercise(e.exerciseId))

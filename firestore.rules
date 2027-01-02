@@ -41,6 +41,10 @@ service cloud.firestore {
         allow read, write: if isOwner(uid);
       }
 
+      match /injuries/{injuryId} {
+        allow read, write: if isOwner(uid);
+      }
+
       match /weights/{date} {
         allow read, write: if isOwner(uid);
       }

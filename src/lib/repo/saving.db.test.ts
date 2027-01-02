@@ -12,11 +12,12 @@ vi.mock('../firebase', async () => {
   return { db: getFirestore(initializeApp({ projectId: 'demo-macro' })) }
 })
 
-import type { Day, Goal, PantryItem, Weight } from '../../types/firestore'
+import type { Day, Goal, Injury, PantryItem, Weight } from '../../types/firestore'
 import { db } from '../firebase'
 import { getDay, subscribeToDays } from './days'
 import { addFood, bumpFoodUse, getFood } from './foods'
 import { addGoal, subscribeToGoals } from './goals'
+import { deleteInjury, newInjuryId, saveInjury, subscribeToInjuries } from './injuries'
 import { deleteWeight, saveWeight, subscribeToWeights } from './weights'
 import { removeItem, savePurchase, subscribeToPantry } from './pantry'
 import { deleteWorkout, deleteWorkouts, saveWorkout, saveWorkouts, subscribeToWorkouts } from './workouts'
@@ -223,6 +224,31 @@ it('keeps one weight a day, offline included, for the owner only', async () => {
   expect(await all()).toHaveLength(1)
   await expect(saveWeight('someone-else', { date: '2026-01-01', kg: 70 })).rejects.toThrow()
   await expect(first((cb, fail) => subscribeToWeights('someone-else', cb, fail))).rejects.toThrow()
+})
+
+it('keeps injuries offline, marks them better, and shows them to the owner only', async () => {
+  setOnline(true)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const all = () => first<Injury[]>((cb, fail) => subscribeToInjuries(uid, cb, fail))
+  const knee: Injury = { id: newInjuryId(uid), area: 'knee', severity: 'mild', movements: ['squat'], startedOn: '2026-01-02' }
+  setOnline(false)
+  await disableNetwork(db)
+  const started = Date.now()
+  await saveInjury(uid, knee)
+  expect(Date.now() - started).toBeLessThan(1000)
+  await enableNetwork(db)
+  await waitForPendingWrites(db)
+  setOnline(true)
+  expect(await all()).toEqual([knee])
+  const betterAt = Timestamp.fromMillis(1_767_500_000_000)
+  await saveInjury(uid, { ...knee, betterAt })
+  expect(await all()).toEqual([{ ...knee, betterAt }])
+  await saveInjury(uid, knee) // it came back
+  expect(await all()).toEqual([knee])
+  await deleteInjury(uid, knee.id)
+  expect(await all()).toEqual([])
+  await expect(saveInjury('someone-else', knee)).rejects.toThrow()
+  await expect(first((cb, fail) => subscribeToInjuries('someone-else', cb, fail))).rejects.toThrow()
 })
 
 it('saves goals offline, and the last one made on a day wins', async () => {

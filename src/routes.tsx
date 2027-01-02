@@ -17,6 +17,8 @@ import TrainSession from './screens/TrainSession'
 import TrainCardio from './screens/TrainCardio'
 import WhatsIn from './screens/WhatsIn'
 import AddPurchase from './screens/AddPurchase'
+import TrainCheckIn from './screens/TrainCheckIn'
+import TrainInjury from './screens/TrainInjury'
 import TrainCoach from './screens/TrainCoach'
 import TrainExercise from './screens/TrainExercise'
 import ImportStrong from './screens/ImportStrong'
@@ -73,6 +75,8 @@ export function AppRoutes() {
       <Route path="/train" element={<Train />} />
       <Route path="/train/session" element={<TrainSession />} />
       <Route path="/train/cardio" element={<TrainCardio />} />
+      <Route path="/train/check-in" element={<TrainCheckIn />} />
+      <Route path="/train/injury" element={<TrainInjury />} />
       <Route path="/train/coach" element={<TrainCoach />} />
       <Route path="/train/exercise" element={<TrainExercise />} />
       <Route path="/settings/import" element={<ImportStrong />} />

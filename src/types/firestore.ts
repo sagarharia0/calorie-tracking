@@ -1,4 +1,5 @@
 import type { Timestamp } from 'firebase/firestore'
+import type { SwapGroup } from '../lib/training/plan'
 
 // ─── Shared ─────────────────────────────────────────────────────
 
@@ -185,6 +186,9 @@ export type WorkoutExercise = {
   plannedSets?: number // from the plan, so missing on own workouts and older ones
   repsLeft?: RepsLeft
   hurt?: boolean // stopped because of pain, so it's never scored
+  hurtAtKg?: number // the weight for the next set when it hurt
+  pausedPartWay?: boolean // some sets were done at the usual weight, before it was paused
+  paused?: boolean // lighter because of an injury: not scored, and doesn't set targets
 }
 
 type WorkoutBase = {
@@ -210,3 +214,23 @@ export type CardioWorkout = WorkoutBase & {
 }
 
 export type Workout = StrengthWorkout | CardioWorkout
+
+// ─── Injury ─────────────────────────────────────────────────────
+
+export type BodyArea =
+  | 'neck' | 'shoulder' | 'chest' | 'upper-back' | 'lower-back' | 'elbow' | 'wrist'
+  | 'hip' | 'thigh' | 'knee' | 'ankle'
+
+// Health data: never log it or send it to Claude.
+export type InjuryArea = {
+  area: BodyArea
+  severity: 'mild' | 'bad'
+  movements: SwapGroup[] // the ones that hurt
+  warning?: boolean // has a sign that needs a professional
+}
+
+export type Injury = InjuryArea & {
+  id: string
+  startedOn: DateKey
+  betterAt?: Timestamp // missing while it still hurts
+}
