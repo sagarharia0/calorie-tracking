@@ -45,18 +45,24 @@ export function targetFor(
   const before = entries.at(-1 - hurtAtOnce)
   // While it's sore, no heavier than last time. After pain, lighter than that.
   const capped = easing.kind === 'injured' || hurtAtOnce > 0
-  if (capped && before?.easy) limits.push(topSets(ex.id, before.sets).load)
+  // Where only the later sets were light, those are the ones to go by.
+  const partWay = !!before?.pausedPartWay
+  if (capped && before?.easy) {
+    limits.push(partWay ? Math.min(...before.sets.map((x) => x.kg)) : topSets(ex.id, before.sets).load)
+  }
+  const stepsDown = hurtAtOnce + (partWay && before?.hurt ? 1 : 0)
   // If it hurt before a set was done, the weight wasn't saved. It was the one
   // suggested, so go a step below that for each time. The target already has.
-  const lowest = Math.round((Math.min(...limits) - hurtAtOnce * ex.stepKg) * 100) / 100
+  const lowest = Math.round((Math.min(...limits) - stepsDown * ex.stepKg) * 100) / 100
   const eased = latest?.hurt ? Math.min(lowest, target.kg ?? 0) : lowest
   // With no weight to take off, the reps come down in the same way.
   let reps = ex.reps[0]
   if (ex.bodyweight) {
     reps = Math.ceil(reps * (easing.factor || AVOIDED_REPS))
-    const managed = before && Math.max(...before.sets.map((x) => x.reps))
-    if (managed && before.hurt) reps = Math.min(reps, managed * AFTER_PAIN)
-    else if (managed && before.easy && capped) reps = Math.min(reps, managed)
+    const done = before?.sets.map((x) => x.reps) ?? []
+    const managed = done.length > 0 && (partWay ? Math.min(...done) : Math.max(...done))
+    if (managed && before?.hurt) reps = Math.min(reps, managed) * AFTER_PAIN
+    else if (managed && before?.easy && capped) reps = Math.min(reps, managed)
     reps = Math.max(1, Math.floor(reps * AFTER_PAIN ** hurtAtOnce))
   }
   return {

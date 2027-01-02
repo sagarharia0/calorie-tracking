@@ -327,6 +327,21 @@ describe('targets', () => {
     expect(target('leg-press', history(before, light(2, 50), atOnce), [hurts('knee', { betterAt: at(5) })], 6)).toMatchObject({ kg: 40 })
   })
 
+  it('goes by the light sets when it was reported part-way through', () => {
+    const partWay = (id: string, s: WorkoutSet[], hurt: boolean) =>
+      day(2, [did(id, s, { paused: true, pausedPartWay: true, ...(hurt ? { hurt } : {}) })])
+    const next = (s: WorkoutSet[], hurt: boolean) =>
+      target('leg-press', history(before, partWay('leg-press', s, hurt)), [hurts('knee')], 4).kg
+    expect(next([...sets(100, 10), ...sets(80, 10)], true)).toBe(70)
+    expect(next(sets(100, 10), true)).toBe(70) // the light set wasn't ticked
+    expect(next([...sets(100, 10), ...sets(50, 10, 10)], false)).toBe(50)
+    expect(next([...sets(100, 10), ...sets(80, 10, 10)], false)).toBe(80)
+    const calves = (s: WorkoutSet[]) => target('calf-raise', history(
+      day(0, [did('calf-raise', sets(0, 12, 12))]), partWay('calf-raise', s, true)), [hurts('lower-back')], 4).reps[0]
+    expect(calves(sets(0, 12, 8))).toBe(6)
+    expect(calves(sets(0, 12))).toBe(6)
+  })
+
   it('starts coming back again after pain on an easy day, which is no step forward itself', () => {
     const better = [hurts('knee', { betterAt: at(3) })]
     const easy = (hurt: boolean) => day(6, [did('leg-press', sets(80, 10), { paused: true, ...(hurt ? { hurt } : {}) })], { easy: true })
