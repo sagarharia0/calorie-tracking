@@ -320,6 +320,12 @@ describe('targets', () => {
     expect(target('leg-press', history(before, atOnce(4)), [hurts('knee', { betterAt: at(3) })], 6)).toMatchObject({ kg: 60 })
   })
 
+  it('goes below a weight lowered by hand if that hurts at once', () => {
+    const atOnce = day(4, [did('leg-press', [], { hurt: true, paused: true })])
+    expect(target('leg-press', history(before, light(2, 50)), [hurts('knee')], 4)).toMatchObject({ kg: 50 })
+    expect(target('leg-press', history(before, light(2, 50), atOnce), [hurts('knee')], 6)).toMatchObject({ kg: 40 })
+  })
+
   it('takes one step off each time, after a session that hurt part-way', () => {
     const sore = day(2, [did('leg-press', sets(80, 10), { hurt: true, paused: true })])
     const atOnce = (n: number) => day(n, [did('leg-press', [], { hurt: true, paused: true })])
@@ -543,6 +549,25 @@ describe('sessions and scores', () => {
     hurt.exercises[1].sets.forEach((x) => { x.done = true })
     for (const after of [[], knee, [hurts('knee', { betterAt: yesterday })]]) {
       expect(totals(adjustSession(hurt, [], after))).toEqual([['squat', 2], ['goblet-squat', 3]])
+    }
+  })
+
+  it('keeps your own swap through an update, and undoes it when the injury is removed', () => {
+    const both = [...knee, hurts('neck')]
+    const start = newSession('w', PLAN[1], [])
+    for (const s of [start, sore()]) {
+      const hurt = adjustSession(s, [], knee)
+      const i = hurt.exercises.findIndex((e) => e.exerciseId === 'leg-press')
+      hurt.exercises.splice(i, 1, ...swapExercise(hurt.exercises[i], 'goblet-squat', [], knee))
+      hurt.exercises[i].sets.forEach((x) => { x.kg = '10' })
+      const updated = adjustSession(adjustSession(hurt, [], both), [], knee)
+      expect(totals(updated)).toEqual(totals(hurt))
+      expect(updated.exercises[i].sets[0].kg).toBe('10')
+      const back = adjustSession(updated, [], [])
+      expect(totals(back)).toEqual([['squat', 5]])
+      expect(back.plannedSets).toBe(s.plannedSets)
+      // No longer safe, so it goes.
+      expect(totals(adjustSession(hurt, [], [hurts('wrist')])).map(([id]) => id)).not.toContain('goblet-squat')
     }
   })
 

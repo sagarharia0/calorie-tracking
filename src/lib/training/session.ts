@@ -20,6 +20,7 @@ export type SessionExercise = {
   hurt?: boolean
   paused?: boolean // light because of an injury
   was?: SessionExercise // before it was changed for an injury
+  picked?: boolean // the owner's own choice of what to do instead
   takesOver?: boolean // does the sets left of the one before it, which hurts
 }
 export type Session = {
@@ -133,7 +134,8 @@ function restoreSets(now: SessionSet[], was: SessionSet[]): SessionSet[] {
 // As it was before any injury, except that sets already done stay, and an
 // exercise only started once it was light still doesn't count.
 function restoreExercises(s: Session): SessionExercise[] {
-  const exercises = s.exercises.flatMap(({ was, takesOver, ...now }, i): SessionExercise[] => {
+  const exercises = s.exercises.flatMap(({ was, takesOver, ...rest }, i): SessionExercise[] => {
+    const now = { ...rest, picked: undefined }
     if (takesOver) return isStarted(now) ? [now] : []
     if (!was) return [now]
     const next = s.exercises[i + 1]
@@ -156,6 +158,13 @@ function restoreExercises(s: Session): SessionExercise[] {
 export function adjustSession(s: Session, history: Workout[], injuries: Injury[]): Session {
   const original = restoreExercises(s)
   const current = easiestLeft(s)
+  // What the owner swapped each one for, if that's still safe.
+  const picks = new Map(s.exercises.flatMap((e, i): [string, string][] => {
+    const from = e.takesOver ? s.exercises[i - 1]?.exerciseId : e.was?.exerciseId
+    return e.picked && from && statusFor(e.exerciseId, injuries) !== 'avoid' ? [[from, e.exerciseId]] : []
+  }))
+  const standIn = (id: string) => picks.get(id) ?? replacementFor(id, injuries, taken)
+  const mark = (from: string, id: string) => (picks.get(from) === id ? { picked: true } : {})
   const taken = new Set(original.map((e) => e.exerciseId))
   const left: NonNullable<Session['left']> = []
   const exercises = original.flatMap((e, at): SessionExercise[] => {
@@ -168,16 +177,16 @@ export function adjustSession(s: Session, history: Workout[], injuries: Injury[]
       const sets = status === 'avoid' ? e.sets.filter((x) => x.done) : lighten(e.sets, light.sets[0], current.get(e.exerciseId))
       const kept = { ...e, sets, note: light.note, paused: true, plannedSets: undefined, was: e }
       const toDo = e.sets.length - sets.length
-      const id = status === 'avoid' && toDo > 0 ? replacementFor(e.exerciseId, injuries, taken) : null
+      const id = status === 'avoid' && toDo > 0 ? standIn(e.exerciseId) : null
       if (!id) return [kept]
       taken.add(id)
       const built = buildExercise(id, toDo, history, injuries)
-      const next = { ...built, sets: lighten(built.sets, built.sets[0], current.get(id)), takesOver: true }
+      const next = { ...built, sets: lighten(built.sets, built.sets[0], current.get(id)), takesOver: true, ...mark(e.exerciseId, id) }
       const setsLeft = e.plannedSets === undefined ? 0 : Math.max(0, e.plannedSets - sets.length)
       return [kept, setsLeft > 0 ? planned(next, setsLeft) : next]
     }
-    if (status === 'avoid') {
-      const id = replacementFor(e.exerciseId, injuries, taken)
+    if (status === 'avoid' || (status === 'ease' && picks.has(e.exerciseId))) {
+      const id = standIn(e.exerciseId)
       if (!id) {
         left.push({ at, exercise: e })
         return []
@@ -185,7 +194,7 @@ export function adjustSession(s: Session, history: Workout[], injuries: Injury[]
       taken.add(id)
       const built = build(id)
       const next = { ...built, sets: lighten(built.sets, built.sets[0], current.get(id)) }
-      return [{ ...(e.plannedSets === undefined ? next : planned(next, e.plannedSets)), was: e }]
+      return [{ ...(e.plannedSets === undefined ? next : planned(next, e.plannedSets)), was: e, ...mark(e.exerciseId, id) }]
     }
     if (status === 'ease' || (paused && !e.paused)) {
       const light = build(e.exerciseId)
@@ -227,8 +236,15 @@ export function swapExercise(ex: SessionExercise, id: string, history: Workout[]
     ...buildExercise(id, Math.max(1, ex.sets.length - done), history, injuries),
     ...(setsLeft === undefined ? {} : { plannedSets: setsLeft }),
   }
-  // Still standing in for the sets left of the one before it.
-  if (!ex.hurt) return [ex.takesOver ? { ...replacement, takesOver: true } : replacement]
+  // If it was changed for an injury, remember what from, so that can be undone.
+  if (!ex.hurt) {
+    return [{
+      ...replacement,
+      ...(ex.was ? { was: ex.was } : {}),
+      ...(ex.takesOver ? { takesOver: true } : {}),
+      ...(ex.was || ex.takesOver ? { picked: true } : {}),
+    }]
+  }
   // The sets left have been handed over, so none of them can come back.
   const handOver = (e: SessionExercise): SessionExercise => ({
     ...e,
