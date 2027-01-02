@@ -170,9 +170,12 @@ export type Easing = {
   paused: boolean // not scored, and doesn't set later targets
 }
 
-// The last proper sets, which is what "usual weight" means while easing.
-export const usualEntry = (workouts: Workout[], exerciseId: string) =>
-  entriesFor(workouts, exerciseId).findLast((e) => e.sets.length > 0 && !e.easy && !e.hurt)
+// The last proper sets, which is what "usual weight" means while easing. If
+// there are none, sets done just before it started hurting will do.
+export function usualEntry(workouts: Workout[], exerciseId: string) {
+  const entries = entriesFor(workouts, exerciseId).filter((e) => e.sets.length > 0 && !e.hurt)
+  return entries.findLast((e) => !e.easy) ?? entries.findLast((e) => e.pausedPartWay)
+}
 
 // How many sessions of this exercise have gone well since it got better. Null
 // once it's back to normal, or if this injury never affected it.

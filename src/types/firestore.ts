@@ -186,6 +186,7 @@ export type WorkoutExercise = {
   plannedSets?: number // from the plan, so missing on own workouts and older ones
   repsLeft?: RepsLeft
   hurt?: boolean // stopped because of pain, so it's never scored
+  pausedPartWay?: boolean // some sets were done at the usual weight, before it was paused
   paused?: boolean // lighter because of an injury: not scored, and doesn't set targets
 }
 

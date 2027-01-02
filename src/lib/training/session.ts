@@ -99,12 +99,20 @@ export function newSession(id: string, day: PlanDay | null, history: Workout[], 
 
 const isStarted = (e: SessionExercise) => !!e.hurt || e.sets.some((x) => x.done)
 
-// Ticked sets stay. The rest get lighter, and never heavier.
-const lighten = (sets: SessionSet[], to: SessionSet): SessionSet[] =>
-  sets.map((x) => (x.done ? x : {
-    ...to,
-    kg: to.kg !== '' && x.kg !== '' && Number(x.kg) < Number(to.kg) ? x.kg : to.kg,
-  }))
+// Ticked sets stay. The rest get lighter, and never heavier than they were or
+// than the most they've been given since.
+const lighten = (sets: SessionSet[], to: SessionSet, most?: number): SessionSet[] =>
+  sets.map((x) => {
+    if (x.done) return x
+    const kgs = [to.kg, to.kg && x.kg, most === undefined ? '' : String(most)].filter((kg) => kg !== '').map(Number)
+    return { ...to, kg: kgs.length > 0 ? String(Math.min(...kgs)) : '' }
+  })
+
+// The lightest weight still to do on each exercise already changed for an injury.
+const currentKg = (s: Session) => new Map(s.exercises.filter((e) => e.was).flatMap((e): [string, number][] => {
+  const kgs = e.sets.filter((x) => !x.done && x.kg !== '').map((x) => Number(x.kg))
+  return kgs.length > 0 ? [[e.exerciseId, Math.min(...kgs)]] : []
+}))
 
 // The ticked sets, then as many of the original ones as are still to do.
 function restoreSets(now: SessionSet[], was: SessionSet[]): SessionSet[] {
@@ -132,6 +140,7 @@ function restoreExercises(s: Session): SessionExercise[] {
 // can be run again whenever an injury is added, changed or removed.
 export function adjustSession(s: Session, history: Workout[], injuries: Injury[]): Session {
   const original = restoreExercises(s)
+  const current = currentKg(s)
   const taken = new Set(original.map((e) => e.exerciseId))
   const left: NonNullable<Session['left']> = []
   const exercises = original.flatMap((e, at): SessionExercise[] => {
@@ -141,7 +150,7 @@ export function adjustSession(s: Session, history: Workout[], injuries: Injury[]
     if (isStarted(e)) {
       if (status === 'fine' && (e.paused || !paused)) return [e]
       const light = build(e.exerciseId)
-      const sets = status === 'avoid' ? e.sets.filter((x) => x.done) : lighten(e.sets, light.sets[0])
+      const sets = status === 'avoid' ? e.sets.filter((x) => x.done) : lighten(e.sets, light.sets[0], current.get(e.exerciseId))
       return [{ ...e, sets, note: light.note, paused: true, plannedSets: undefined, was: e }]
     }
     if (status === 'avoid') {
@@ -151,12 +160,13 @@ export function adjustSession(s: Session, history: Workout[], injuries: Injury[]
         return []
       }
       taken.add(id)
-      const next = build(id)
+      const built = build(id)
+      const next = { ...built, sets: lighten(built.sets, built.sets[0], current.get(id)) }
       return [{ ...(e.plannedSets === undefined ? next : planned(next, e.plannedSets)), was: e }]
     }
     if (status === 'ease' || (paused && !e.paused)) {
       const light = build(e.exerciseId)
-      return [{ ...light, sets: lighten(e.sets, light.sets[0]), was: e }]
+      return [{ ...light, sets: lighten(e.sets, light.sets[0], current.get(e.exerciseId)), was: e }]
     }
     return [e.paused && !paused ? build(e.exerciseId) : e]
   })
@@ -212,6 +222,8 @@ export function toWorkout(s: Session, finishedAt: Date): Omit<StrengthWorkout, '
       ...(e.repsLeft && allDone(e) && !e.hurt ? { repsLeft: e.repsLeft } : {}),
       ...(e.hurt ? { hurt: true } : {}),
       ...(e.paused ? { paused: true } : {}),
+      ...(e.paused && e.was?.exerciseId === e.exerciseId && !e.was.paused && e.was.sets.some((x) => x.done)
+        ? { pausedPartWay: true } : {}),
     }))
     .filter((e) => e.sets.length > 0 || e.hurt)
   return {

@@ -320,6 +320,13 @@ describe('targets', () => {
     expect(target('leg-press', history(before, atOnce(4)), [hurts('knee', { betterAt: at(3) })], 6)).toMatchObject({ kg: 60 })
   })
 
+  it('takes one step off each time, after a session that hurt part-way', () => {
+    const sore = day(2, [did('leg-press', sets(80, 10), { hurt: true, paused: true })])
+    const atOnce = (n: number) => day(n, [did('leg-press', [], { hurt: true, paused: true })])
+    expect(target('leg-press', history(before, sore, atOnce(4)), [hurts('knee')], 6)).toMatchObject({ kg: 60 })
+    expect(target('leg-press', history(before, sore, atOnce(4), atOnce(6)), [hurts('knee')], 8)).toMatchObject({ kg: 50 })
+  })
+
   it('goes lighter still if the first session back hurts, then carries on up', () => {
     const better = [hurts('knee', { betterAt: at(3) })]
     const sore = day(4, [did('leg-press', sets(70, 10), { hurt: true, paused: true })])
@@ -425,6 +432,28 @@ describe('sessions and scores', () => {
     const bad = adjustSession(s, pressed, [hurts('knee', { severity: 'bad' })])
     expect(bad.exercises[i]).toMatchObject({ hurt: true, sets: [] })
     expect(kgs(adjustSession(bad, pressed, []))).toEqual(['100', '100', '100'])
+  })
+
+  it('eases off an exercise first done just before it started hurting', () => {
+    const s = newSession('w', PLAN[2], [])
+    const i = press(s)
+    s.exercises[i].sets.forEach((x) => { x.kg = '100'; x.done = true })
+    const first: Workout = { ...toWorkout(adjustSession(s, [], knee), at(0).toDate()), id: 'w', date: START, startedAt: at(0) }
+    expect(target('leg-press', [first], knee, 2)).toMatchObject({ kg: 80, paused: true })
+    expect(target('leg-press', [first], [hurts('knee', { betterAt: at(1) })], 2)).toMatchObject({ kg: 70, paused: true })
+  })
+
+  it('keeps a lower weight typed since, until the injury is removed', () => {
+    const both = [...knee, hurts('ankle')]
+    for (const ticked of [true, false]) {
+      const s = newSession('w', PLAN[2], pressed)
+      const i = press(s)
+      s.exercises[i].sets[0].done = ticked
+      const hurt = adjustSession(s, pressed, knee)
+      hurt.exercises[i].sets.forEach((x) => { if (!x.done) x.kg = '50' })
+      expect(adjustSession(hurt, pressed, both).exercises[i].sets.at(-1)?.kg).toBe('50')
+      expect(adjustSession(hurt, pressed, []).exercises[i].sets.at(-1)?.kg).toBe('100')
+    }
   })
 
   it('never makes a light exercise heavier when it hurts again', () => {
