@@ -305,7 +305,7 @@ function ExerciseCard({
     <section className="card" aria-label={ex.name} style={{ padding: 14 }}>
       <div className="row spread gap-8" style={{ marginBottom: 4 }}>
         <div style={{ fontSize: 16, fontWeight: 800 }}>{ex.name}</div>
-        {(untouched || (ex.hurt && !allDone(ex))) && (
+        {ex.sets.length > 0 && (untouched || (ex.hurt && !allDone(ex))) && (
           <div className="row gap-6">
             {alternatives.length > 0 && (
               <select

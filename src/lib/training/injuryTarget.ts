@@ -31,7 +31,9 @@ export function targetFor(
   const usual = usualEntry(workouts, ex.id)
   const light = usual ? undefined : entries.findLast((e) => e.sets.length > 0 && !e.hurt)
   const last = usual ?? light
-  const from = last ? topSets(ex.id, last.sets).load : target.kg
+  const load = last ? topSets(ex.id, last.sets).load : target.kg
+  // If the only proper weight there's been is one that hurt, start below it.
+  const from = usual?.hurt && load !== null ? Math.min(load, target.kg ?? load) : load
   const factor = light && !avoid ? 1 : easing.factor
   const limits = [
     from === null || avoid

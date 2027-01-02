@@ -327,6 +327,16 @@ describe('targets', () => {
     expect(target('leg-press', history(before, sore, atOnce(4), atOnce(6)), [hurts('knee')], 8)).toMatchObject({ kg: 50 })
   })
 
+  it('eases back in even if it hurt the first time it was ever done', () => {
+    const first = day(0, [did('leg-press', sets(100, 10), { hurt: true })])
+    const better = [hurts('knee', { betterAt: at(1) })]
+    expect(target('leg-press', history(first), [hurts('knee')], 2)).toMatchObject({ kg: 70, paused: true })
+    expect(target('leg-press', history(first), better, 2)).toMatchObject({ kg: 60, paused: true })
+    expect(target('leg-press', history(first, light(2, 60)), better, 4)).toMatchObject({ kg: 70, paused: true })
+    // Below the weight that hurt, even at the end.
+    expect(target('leg-press', history(first, light(2, 60), light(4, 70)), better, 6)).toMatchObject({ kg: 90, paused: false })
+  })
+
   it('goes lighter still if the first session back hurts, then carries on up', () => {
     const better = [hurts('knee', { betterAt: at(3) })]
     const sore = day(4, [did('leg-press', sets(70, 10), { hurt: true, paused: true })])
@@ -477,6 +487,31 @@ describe('sessions and scores', () => {
     expect(left(again)[0].reps).toBe('7')
     left(again).forEach((x) => { x.reps = '5' })
     expect(left(adjustSession(again, calves, [hurts('lower-back'), hurts('neck')]))[0].reps).toBe('5')
+  })
+
+  it('hands the sets left of a started exercise to an easier one', () => {
+    const ids = (x: { exercises: { exerciseId: string }[] }) => x.exercises.map((e) => e.exerciseId)
+    for (const ticked of [2, 0]) {
+      const s = newSession('w', PLAN[1], [])
+      s.exercises[0].sets.slice(0, ticked).forEach((x) => { x.kg = '60'; x.done = true })
+      s.exercises[0].hurt = true
+      const neck = [hurts('neck')] // leg press is fine
+      const hurt = adjustSession(s, [], neck)
+      expect(ids(hurt).slice(0, 3)).toEqual(['squat', 'leg-press', 'romanian-deadlift'])
+      expect(hurt.exercises.slice(0, 2).map((e) => e.sets.length)).toEqual([ticked, 5 - ticked])
+      expect(hurt.exercises[1].plannedSets).toBe(5 - ticked)
+      expect(adjustSession(hurt, [], neck)).toEqual(hurt)
+      const back = adjustSession(hurt, [], [])
+      expect(ids(back)).toEqual(ids(s))
+      expect(back.exercises[0].sets).toHaveLength(5)
+      expect(back.plannedSets).toBe(s.plannedSets)
+
+      hurt.exercises[1].sets[0].done = true // started, so it stays
+      for (const after of [adjustSession(hurt, [], neck), adjustSession(hurt, [], [])]) {
+        expect(ids(after).slice(0, 3)).toEqual(['squat', 'leg-press', 'romanian-deadlift'])
+        expect(after.exercises[0].sets).toHaveLength(ticked)
+      }
+    }
   })
 
   it('never makes a light exercise heavier when it hurts again', () => {
