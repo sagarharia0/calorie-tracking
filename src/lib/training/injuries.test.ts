@@ -327,6 +327,37 @@ describe('targets', () => {
     expect(target('leg-press', history(before, light(2, 50), atOnce), [hurts('knee', { betterAt: at(5) })], 6)).toMatchObject({ kg: 40 })
   })
 
+  // Every mix of three sessions: as suggested or lowered by hand, fine, hurting
+  // or hurting at once, on easy days or not, and reported before or part-way.
+  it.each([['sore', undefined], ['better from the start', 1], ['better by the end', 7]])(
+    'never suggests a weight that just hurt, while %s', (_, betterOn) => {
+      const wrong: string[] = []
+      let checked = 0
+      const go = (h: Workout[], n: number, path: string) => {
+        const injuries = (on: number) => [hurts('knee', betterOn !== undefined && on >= betterOn ? { betterAt: at(betterOn) } : {})]
+        const shown = target('leg-press', h, injuries(n), n)
+        if (n > 7 || shown.kg === null || !shown.paused) return
+        for (const kg of [shown.kg, shown.kg - 20].filter((x) => x > 0)) for (const easy of [false, true])
+          for (const how of ['fine', 'hurt', 'at once'] as const) for (const partWay of n === 2 ? [false, true] : [false]) {
+            const reps = how === 'at once' ? [] : sets(kg, 10)
+            const w = day(n, [did('leg-press', partWay ? [...sets(100, 10), ...reps] : reps, {
+              paused: true, plannedSets: undefined, ...(how === 'fine' ? {} : { hurt: true }), ...(partWay ? { pausedPartWay: true } : {}),
+            })], easy ? { easy } : {})
+            const after = [w, ...h]
+            const next = target('leg-press', after, injuries(n + 2), n + 2).kg
+            const at = `${path} | ${kg} ${how}${easy ? ' easy' : ''}${partWay ? ' part-way' : ''}`
+            const limit = how === 'at once' ? shown.kg : kg
+            checked++
+            if (next !== null && how !== 'fine' && next >= limit) wrong.push(`${at} > ${next}`)
+            if (next !== null && how === 'fine' && betterOn === undefined && next > limit) wrong.push(`${at} > ${next}`)
+            go(after, n + 2, at)
+          }
+      }
+      go(history(before), 2, '')
+      expect(wrong.slice(0, 10)).toEqual([])
+      expect(checked).toBeGreaterThan(500)
+    })
+
   it('goes by the light sets when it was reported part-way through', () => {
     const partWay = (id: string, s: WorkoutSet[], hurt: boolean) =>
       day(2, [did(id, s, { paused: true, pausedPartWay: true, ...(hurt ? { hurt } : {}) })])

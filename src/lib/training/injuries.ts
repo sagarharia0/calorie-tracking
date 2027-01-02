@@ -175,7 +175,7 @@ export type Easing = {
 // that hurt.
 export function usualEntry(workouts: Workout[], exerciseId: string) {
   const entries = entriesFor(workouts, exerciseId).filter((e) => e.sets.length > 0)
-  const proper = entries.filter((e) => !e.easy || e.pausedPartWay)
+  const proper = entries.filter((e) => !e.easy || (e.pausedPartWay && !e.easyDay))
   return entries.findLast((e) => !e.easy && !e.hurt) ?? proper.findLast((e) => !e.hurt) ?? proper.at(-1)
 }
 

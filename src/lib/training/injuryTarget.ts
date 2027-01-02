@@ -44,7 +44,7 @@ export function targetFor(
   const hurtAtOnce = entries.length - 1 - entries.findLastIndex((e) => !e.hurt || e.sets.length > 0)
   const before = entries.at(-1 - hurtAtOnce)
   // While it's sore, no heavier than last time. After pain, lighter than that.
-  const capped = easing.kind === 'injured' || hurtAtOnce > 0
+  const capped = easing.kind === 'injured' || !!latest?.hurt
   // Where only the later sets were light, those are the ones to go by.
   const partWay = !!before?.pausedPartWay
   if (capped && before?.easy) {
