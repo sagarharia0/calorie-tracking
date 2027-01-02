@@ -394,6 +394,15 @@ describe('targets', () => {
     }
   })
 
+  it('takes only one step off, and comes back to the usual weight', () => {
+    const partWay = day(2, [did('leg-press', sets(100, 10), { paused: true, pausedPartWay: true, hurt: true, hurtAtKg: 80 })])
+    expect(target('leg-press', history(before, partWay), [hurts('knee')], 4)).toMatchObject({ kg: 70 })
+    const better = [hurts('knee', { betterAt: at(3) })]
+    expect(target('leg-press', history(before, partWay, light(4, 60), light(6, 80)), better, 8)).toMatchObject({ kg: 90, paused: false })
+    const lowered = day(2, [did('leg-press', [], { hurt: true, hurtAtKg: 50 })]) // reported afterwards
+    expect(target('leg-press', history(before, lowered), [hurts('knee')], 4)).toMatchObject({ kg: 40 })
+  })
+
   it('makes an exercise lighter even if it was only ever done on an easy day', () => {
     const h = history({ ...before, easy: true })
     expect(target('leg-press', h, [hurts('knee')], 2)).toMatchObject({ kg: 80, paused: true })

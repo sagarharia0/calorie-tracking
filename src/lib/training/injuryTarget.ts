@@ -17,7 +17,13 @@ const AFTER_PAIN = 0.8
 // As if the light sessions never happened, to compare with no injury at all.
 const withoutLight = (workouts: Workout[], id: string): Workout[] =>
   workouts.map((w) => (w.kind === 'strength'
-    ? { ...w, exercises: w.exercises.filter((e) => e.exerciseId !== id || !e.paused || e.pausedPartWay) }
+    ? {
+        ...w,
+        exercises: w.exercises
+          .filter((e) => e.exerciseId !== id || !e.paused || e.pausedPartWay)
+          // Only the sets before it was reported were at the usual weight.
+          .map((e) => (e.exerciseId === id && e.pausedPartWay ? { ...e, hurtAtKg: undefined } : e)),
+      }
     : w))
 
 // The usual target, unless something hurts or has only just got better.
@@ -57,13 +63,12 @@ export function targetFor(
     limits.push(partWay ? Math.min(...before.sets.map((x) => x.kg)) : topSets(ex.id, before.sets).load)
   }
   const stepsDown = hurtAtOnce + (partWay && before?.hurt ? 1 : 0)
-  // Never more than it would be with no injury.
-  const normal = usual ? coachedTarget(ex, setCount, withoutLight(workouts, ex.id), today, injuries).kg : target.kg
-  if (normal !== null && !avoid) limits.push(normal)
   // If it hurt before a set was done, the weight wasn't saved. It was the one
   // suggested, so go a step below that for each time. The target already has.
   const lowest = Math.round((Math.min(...limits) - stepsDown * ex.stepKg) * 100) / 100
-  const eased = latest?.hurt ? Math.min(lowest, target.kg ?? 0) : lowest
+  // Never more than it would be with no injury.
+  const normal = usual ? coachedTarget(ex, setCount, withoutLight(workouts, ex.id), today, injuries).kg : target.kg
+  const eased = Math.min(lowest, latest?.hurt ? target.kg ?? 0 : Infinity, avoid ? Infinity : normal ?? Infinity)
   // With no weight to take off, the reps come down in the same way.
   let reps = ex.reps[0]
   if (ex.bodyweight) {
