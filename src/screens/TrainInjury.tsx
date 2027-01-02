@@ -9,7 +9,7 @@ import { useInjuries } from '../hooks/useInjuries'
 import { useWorkouts } from '../hooks/useWorkouts'
 import { todayKey } from '../lib/dateKey'
 import { deleteInjury, newInjuryId, saveInjury } from '../lib/repo/injuries'
-import { AREAS, MOVEMENTS, WARNING_SIGNS, areaLabel, movementsFor } from '../lib/training/injuries'
+import { AREAS, MOVEMENTS, WARNING_SIGNS, areaLabel, isActive, movementsFor } from '../lib/training/injuries'
 import { adjustSaved } from '../lib/training/session'
 import type { BodyArea, Injury, InjuryArea } from '../types/firestore'
 
@@ -43,10 +43,11 @@ export default function TrainInjury() {
       <div className="scroll" style={{ flex: 1, padding: '8px 18px 24px' }}>
         {!id || opened ? (
           <InjuryForm
+            key={id ?? 'new'}
             uid={user.uid}
             existing={opened}
             others={(injuries ?? []).filter((i) => i.id !== id)}
-            ready={injuries !== null || error}
+            othersReady={injuries !== null || error}
           />
         ) : error ? (
           <div className="card chip-fat" role="alert" style={{ padding: 12, fontWeight: 600 }}>
@@ -60,14 +61,16 @@ export default function TrainInjury() {
   )
 }
 
-function InjuryForm({ uid, existing, others, ready }: {
+function InjuryForm({ uid, existing, others, othersReady }: {
   uid: string
   existing: Injury | null
   others: Injury[]
-  ready: boolean // the others are known
+  othersReady: boolean
 }) {
   const navigate = useNavigate()
-  const { workouts } = useWorkouts()
+  const { workouts, error: workoutsError } = useWorkouts()
+  // Changing a workout in progress needs the history, for the right weights.
+  const ready = othersReady && (workouts !== null || workoutsError)
   const [area, setArea] = useState<BodyArea | null>(existing?.area ?? null)
   const [severity, setSeverity] = useState<InjuryArea['severity'] | null>(existing?.severity ?? null)
   const [movements, setMovements] = useState(existing?.movements ?? [])
@@ -78,6 +81,10 @@ function InjuryForm({ uid, existing, others, ready }: {
   // Fixed once, so trying again after an error can't add it twice.
   const [id] = useState(() => existing?.id ?? newInjuryId(uid))
   const startedOn = existing?.startedOn ?? todayKey()
+
+  // One report for each area, so the one that's already there is updated.
+  const already = !existing && !busy && others.find((i) => i.area === area && i.id !== id && isActive(i))
+  if (already) return <Navigate to={`/train/injury?id=${encodeURIComponent(already.id)}`} replace />
 
   const likely = area ? movementsFor(area) : []
   const shown = MOVEMENTS.filter((m) => showAll || likely.includes(m) || movements.includes(m.id))
@@ -110,8 +117,8 @@ function InjuryForm({ uid, existing, others, ready }: {
       {existing && (
         <button
           className="btn accent"
-          disabled={busy}
-          style={{ height: 52, cursor: 'pointer' }}
+          disabled={busy || !ready}
+          style={{ height: 52, cursor: 'pointer', opacity: ready ? 1 : 0.5 }}
           onClick={() => {
             const better = { ...existing, betterAt: Timestamp.now() }
             run([...others, better], () => saveInjury(uid, better))
@@ -188,7 +195,7 @@ function InjuryForm({ uid, existing, others, ready }: {
       {existing && (
         <button
           className="btn ghost"
-          disabled={busy}
+          disabled={busy || !ready}
           style={{ color: 'var(--danger)', cursor: 'pointer' }}
           onClick={() => {
             if (window.confirm('Remove this? Your plan goes straight back to normal, with no lighter sessions first.')) {

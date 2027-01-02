@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   saveInjury: vi.fn<(uid: string, injury: { id: string }) => Promise<void>>(),
   saveWorkout: vi.fn<(uid: string, id: string, data: object) => Promise<void>>(),
   blocked: false,
+  loading: false, // the workout history
 }))
 const publish = (next: unknown[]) => {
   h.injuries = next
@@ -26,7 +27,7 @@ vi.mock('../lib/repo/workouts', () => ({
   saveWorkout: h.saveWorkout,
   deleteWorkout: vi.fn(),
   subscribeToWorkouts: (_uid: string, cb: (w: unknown[]) => void) => {
-    cb(h.history)
+    if (!h.loading) cb(h.history)
     return () => {}
   },
 }))
@@ -58,6 +59,7 @@ beforeEach(() => {
   h.injuries = []
   h.history = []
   h.blocked = false
+  h.loading = false
   h.listeners.clear()
   h.saveWorkout.mockReset().mockResolvedValue(undefined)
   h.saveInjury.mockReset().mockImplementation(async (_uid, injury) =>
@@ -225,4 +227,24 @@ it('stops a workout under way for a worrying chest pain, but saves what was done
   expect(h.saveWorkout).toHaveBeenCalledWith('u1', 'w1', expect.objectContaining({
     exercises: [expect.objectContaining({ exerciseId: 'lat-pulldown', sets: [{ kg: 50, reps: 8 }] })],
   }))
+})
+
+it('updates an area that already hurts instead of adding it twice', async () => {
+  h.injuries = [{ ...knee, id: 'i0', severity: 'mild' }]
+  open('/train')
+  await click('Something hurts')
+  await click('Knee')
+  expect(screen.getByRole('button', { name: /^Mild/ }).getAttribute('aria-pressed')).toBe('true')
+  await click(/^Bad/)
+  await click('Save changes')
+  expect(h.injuries).toEqual([{ ...knee, id: 'i0' }])
+})
+
+it('waits for past workouts before changing anything', () => {
+  h.injuries = [knee]
+  h.loading = true
+  open('/train/injury?id=i1')
+  for (const name of ["It's better", 'Save changes', 'Added by mistake']) {
+    expect(screen.getByRole('button', { name })).toHaveProperty('disabled', true)
+  }
 })

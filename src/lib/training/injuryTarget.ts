@@ -40,7 +40,10 @@ export function targetFor(
   // While it's sore, no heavier than last time. After pain, lighter than that.
   if (easing.kind === 'injured' && latest?.easy && latest.sets.length > 0) limits.push(topSets(ex.id, latest.sets).load)
   if (latest?.hurt) limits.push(target.kg ?? 0)
-  const eased = Math.min(...limits)
+  // If it hurt before a set was done, the weight wasn't saved. It was the one
+  // suggested, so go a step below that for each time.
+  const hurtAtOnce = entries.length - 1 - entries.findLastIndex((e) => !e.hurt || e.sets.length > 0)
+  const eased = Math.round((Math.min(...limits) - hurtAtOnce * ex.stepKg) * 100) / 100
   // With no weight to take off, do fewer reps instead.
   const reps = ex.bodyweight ? Math.ceil(ex.reps[0] * (factor || AVOIDED_REPS)) : ex.reps[0]
   return {

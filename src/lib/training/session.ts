@@ -139,7 +139,7 @@ export function adjustSession(s: Session, history: Workout[], injuries: Injury[]
     const status = statusFor(e.exerciseId, injuries)
     const paused = !!easingFor(e.exerciseId, injuries, history, todayKey())?.paused
     if (isStarted(e)) {
-      if (status === 'fine') return [e]
+      if (status === 'fine' && (e.paused || !paused)) return [e]
       const light = build(e.exerciseId)
       const sets = status === 'avoid' ? e.sets.filter((x) => x.done) : lighten(e.sets, light.sets[0])
       return [{ ...e, sets, note: light.note, paused: true, plannedSets: undefined, was: e }]
